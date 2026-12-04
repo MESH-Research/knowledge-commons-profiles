@@ -1,3 +1,10 @@
+## 4.73.0 (2026-12-04)
+
+### Feat
+
+- **admin**: verify pending users by hand from the admin
+- **cilogon**: record the kind of each pending verification
+
 ## 4.72.0 (2026-11-24)
 
 ### Feat
