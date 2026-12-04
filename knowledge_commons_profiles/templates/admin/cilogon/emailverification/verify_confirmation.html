@@ -1,0 +1,88 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a>
+    › <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    › <a href="{% url 'admin:cilogon_emailverification_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+    › Verify without the emailed link
+  </div>
+{% endblock breadcrumbs %}
+
+{% block content %}
+  <p>
+    Each of these will be completed exactly as if the person had clicked the
+    link in their verification email. They are not logged in by this; they
+    can simply log in as normal afterwards. This cannot be undone from here.
+  </p>
+
+  {% if has_login_link %}
+    <p class="errornote">
+      <strong>Check before approving a login link.</strong> Anybody can ask
+      to link their own login to an account by typing in that account's email
+      address. Approving the request lets that login sign in as the account,
+      so first make sure the request really came from the account's owner.
+    </p>
+  {% endif %}
+
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Account</th>
+        <th scope="col">What approving does</th>
+        <th scope="col">Requested</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for verification in verifications %}
+        <tr>
+          <td>
+            {% if verification.profile %}
+              {{ verification.profile.admin_display }}
+              <br />
+              {{ verification.profile.email }}
+            {% else %}
+              (no profile)
+            {% endif %}
+          </td>
+          <td>
+            {% if verification.flow == "new_email" %}
+              Adds <strong>{{ verification.sub }}</strong> to this account as
+              a secondary email.
+            {% elif verification.flow == "registration" %}
+              Activates this new account, so that the login
+              <code>{{ verification.sub }}</code>
+              {% if verification.idp_name %}({{ verification.idp_name }}){% endif %}
+              can sign in to it.
+            {% else %}
+              <strong>Login link.</strong> Lets the login
+              <code>{{ verification.sub }}</code>
+              {% if verification.idp_name %}({{ verification.idp_name }}){% endif %}
+              sign in as this existing account.
+            {% endif %}
+          </td>
+          <td>
+            {{ verification.created_at|default:"Unknown" }}
+            {% if verification.is_expired %}
+              <br />
+              (emailed link has expired)
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <form method="post" action="{% url 'admin:cilogon_emailverification_changelist' %}">
+    {% csrf_token %}
+    {% for verification in verifications %}
+      <input type="hidden" name="{{ action_checkbox_name }}" value="{{ verification.pk }}" />
+    {% endfor %}
+    <input type="hidden" name="action" value="verify_selected" />
+    <input type="hidden" name="confirm" value="yes" />
+    <p>
+      <button type="submit" class="default">Yes, verify</button>
+      <a href="{% url 'admin:cilogon_emailverification_changelist' %}" class="button cancel-link">No, take me back</a>
+    </p>
+  </form>
+{% endblock content %}

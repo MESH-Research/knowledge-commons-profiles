@@ -7,6 +7,9 @@ from typing import TYPE_CHECKING
 from django import forms
 from django.contrib import admin
 from django.contrib import messages
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.db import IntegrityError
+from django.db import transaction
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path
@@ -20,6 +23,7 @@ from knowledge_commons_profiles.cilogon.reserved_usernames import import_terms
 from knowledge_commons_profiles.cilogon.reserved_usernames import (
     serialize_reserved_terms,
 )
+from knowledge_commons_profiles.cilogon.views import complete_verification
 
 if TYPE_CHECKING:
     from knowledge_commons_profiles.newprofile.models import Profile
@@ -46,7 +50,113 @@ class SubAssocationAdmin(admin.ModelAdmin):
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
-admin.site.register(EmailVerification)
+@admin.register(EmailVerification)
+class EmailVerificationAdmin(admin.ModelAdmin):
+    """
+    Pending verifications. Verification emails do not always arrive, so an
+    admin can complete one by hand: tick the rows, choose "Verify selected"
+    and confirm. The result is the same as the person clicking their link,
+    except that nobody is logged in; they simply log in as normal afterwards.
+    """
+
+    list_display = [
+        "account",
+        "request_kind",
+        "login_or_email",
+        "idp_name",
+        "created_at",
+        "link_expired",
+    ]
+    list_filter = ["flow"]
+    list_select_related = ["profile"]
+    search_fields = [
+        "profile__username",
+        "profile__email",
+        "profile__name",
+        "sub",
+    ]
+    actions = ["verify_selected"]
+
+    @admin.display(description="Account", ordering="profile__username")
+    def account(self, obj):
+        return obj.profile.admin_display() if obj.profile else "(no profile)"
+
+    @admin.display(description="Kind of request", ordering="flow")
+    def request_kind(self, obj):
+        return obj.get_flow_display()
+
+    @admin.display(description="Login ID or email", ordering="sub")
+    def login_or_email(self, obj):
+        return obj.sub
+
+    @admin.display(description="Link expired", boolean=True)
+    def link_expired(self, obj):
+        return obj.is_expired()
+
+    @admin.action(
+        description="Verify selected (as if they had clicked the emailed link)",
+        permissions=["change"],
+    )
+    def verify_selected(self, request, queryset):
+        """
+        Complete the selected verifications, after a confirmation page that
+        spells out what each one will do.
+        """
+        verifications = queryset.select_related("profile")
+
+        if request.POST.get("confirm") != "yes":
+            context = {
+                **self.admin_site.each_context(request),
+                "title": "Verify without the emailed link",
+                "opts": self.model._meta,
+                "verifications": verifications,
+                # Anybody can ask to link their login to somebody else's
+                # account, so these need checking before they are approved.
+                "has_login_link": any(
+                    verification.flow == EmailVerification.Flow.LOGIN_LINK
+                    for verification in verifications
+                ),
+                "action_checkbox_name": ACTION_CHECKBOX_NAME,
+            }
+            return TemplateResponse(
+                request,
+                "admin/cilogon/emailverification/verify_confirmation.html",
+                context,
+            )
+
+        for verification in verifications:
+            self._verify(request, verification)
+
+        return None
+
+    def _verify(self, request, verification: EmailVerification):
+        label = str(verification)
+
+        if verification.profile is None:
+            messages.error(
+                request, f"Could not verify {label}: it has no profile."
+            )
+            return
+
+        try:
+            # A savepoint, so one failure leaves the rest of the batch intact
+            with transaction.atomic():
+                self.log_change(
+                    request,
+                    verification,
+                    f"Verified by hand without the emailed link "
+                    f"({verification.get_flow_display()}).",
+                )
+                complete_verification(verification)
+        except IntegrityError:
+            messages.error(
+                request,
+                f"Could not verify {label}: that login is already linked "
+                f"to an account.",
+            )
+            return
+
+        messages.success(request, f"Verified {label}.")
 
 
 @admin.register(MaintenanceMode)

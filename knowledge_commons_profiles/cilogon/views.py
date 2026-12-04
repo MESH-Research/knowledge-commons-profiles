@@ -993,13 +993,7 @@ def new_email_verified(request, secret_key):
         )
 
     # POST: consume token and append email
-    new_secondary = normalize_email(verify.sub) or ""
-    if new_secondary and new_secondary not in verify.profile.emails:
-        verify.profile.emails.append(new_secondary)
-        verify.profile.emails = sorted(verify.profile.emails)
-        verify.profile.save()
-
-    verify.delete()
+    complete_new_email(verify)
 
     return redirect(reverse("manage_login", args=[request.user.username]))
 
@@ -1531,6 +1525,87 @@ def associate_with_existing_profile(email, profile, request, userinfo):
     EmailVerification.garbage_collect()
 
 
+def complete_activation(verify: EmailVerification) -> Profile:
+    """
+    Do what clicking an activation link does, short of logging anybody in.
+
+    Handles two flows:
+    1. New user registration verification (first SubAssociation for profile)
+    2. Existing user adding a new login method (additional SubAssociation)
+
+    Shared by the emailed link and by the admin, which verifies people by
+    hand when the email never reaches them.
+    """
+    profile = verify.profile
+    sub = verify.sub
+    idp_name = verify.idp_name
+
+    # Check if this is a new registration (no existing SubAssociations)
+    is_new_registration = not SubAssociation.objects.filter(
+        profile=profile
+    ).exists()
+
+    # create a sub association
+    SubAssociation.objects.create(
+        sub=sub,
+        profile=profile,
+        idp_name=idp_name,
+    )
+
+    # delete the verification as it's no longer needed
+    verify.delete()
+
+    # send a message to the webhooks
+    send_association_message(sub=sub, kc_id=profile.username)
+
+    # For new registrations, run the post-registration tasks
+    if is_new_registration:
+        # Note that we do NOT send an API call to update the email in WordPress
+        # because the account in WordPress is only created when the user logs
+        # in there
+        """
+        sync_email_to_wordpress(
+            username=profile.username, email=profile.email
+        )
+        """
+
+        # Add the user to Mailchimp
+        hcommons_add_new_user_to_mailchimp(profile.username)
+
+        # Send webhooks to other services
+        ExternalSync.sync(profile=profile, send_webhook=True)
+
+    return profile
+
+
+def complete_new_email(verify: EmailVerification) -> Profile:
+    """
+    Do what clicking an "add this email" link does: consume the token and
+    add the address to the profile's secondary emails.
+    """
+    profile = verify.profile
+
+    new_secondary = normalize_email(verify.sub) or ""
+    if new_secondary and new_secondary not in profile.emails:
+        profile.emails.append(new_secondary)
+        profile.emails = sorted(profile.emails)
+        profile.save()
+
+    verify.delete()
+
+    return profile
+
+
+def complete_verification(verify: EmailVerification) -> Profile:
+    """
+    Complete a pending verification, whichever kind it is.
+    """
+    if verify.flow == EmailVerification.Flow.NEW_EMAIL:
+        return complete_new_email(verify)
+
+    return complete_activation(verify)
+
+
 def user_updated(request):
     """
     A view that simulates the remote webhook for local testing purposes
@@ -1595,44 +1670,7 @@ def activate(request, secret_key: str):
         )
 
     # POST: consume the token and run side effects
-    profile = verify.profile
-    sub = verify.sub
-    idp_name = verify.idp_name
-
-    # Check if this is a new registration (no existing SubAssociations)
-    is_new_registration = not SubAssociation.objects.filter(
-        profile=profile
-    ).exists()
-
-    # create a sub association
-    SubAssociation.objects.create(
-        sub=sub,
-        profile=profile,
-        idp_name=idp_name,
-    )
-
-    # delete the verification as it's no longer needed
-    verify.delete()
-
-    # send a message to the webhooks
-    send_association_message(sub=sub, kc_id=profile.username)
-
-    # For new registrations, run the post-registration tasks
-    if is_new_registration:
-        # Note that we do NOT send an API call to update the email in WordPress
-        # because the account in WordPress is only created when the user logs
-        # in there
-        """
-        sync_email_to_wordpress(
-            username=profile.username, email=profile.email
-        )
-        """
-
-        # Add the user to Mailchimp
-        hcommons_add_new_user_to_mailchimp(profile.username)
-
-        # Send webhooks to other services
-        ExternalSync.sync(profile=profile, send_webhook=True)
+    profile = complete_activation(verify)
 
     # Log the user in so they don't have to go through OAuth again
     try:
