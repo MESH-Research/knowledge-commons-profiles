@@ -1442,6 +1442,7 @@ def send_new_email_verify(email, profile, request):
         secret_uuid=uuid,
         profile=profile,
         sub=email,
+        flow=EmailVerification.Flow.NEW_EMAIL,
     )
 
     # replace the email for testing purposes
@@ -1480,6 +1481,7 @@ def send_registration_verification_email(
         profile=profile,
         sub=cilogon_sub,
         idp_name=idp_name,
+        flow=EmailVerification.Flow.REGISTRATION,
     )
 
     # replace the email for testing purposes
@@ -1509,6 +1511,7 @@ def associate_with_existing_profile(email, profile, request, userinfo):
         profile=profile,
         sub=userinfo.get("sub", ""),
         idp_name=userinfo.get("idp_name", ""),
+        flow=EmailVerification.Flow.LOGIN_LINK,
     )
 
     # replace the email for testing purposes

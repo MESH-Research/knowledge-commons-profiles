@@ -75,7 +75,25 @@ class EmailVerification(models.Model):
     A model that potentially associates a CI Logon sub with a profile
     """
 
+    class Flow(models.TextChoices):
+        """
+        What clicking the emailed link will do. The three kinds of pending
+        request share this table, so each row records which one it is.
+        """
+
+        REGISTRATION = "registration", "New registration"
+        LOGIN_LINK = "login_link", "Link a login to an existing account"
+        NEW_EMAIL = "new_email", "Add a secondary email"
+
+    # For REGISTRATION and LOGIN_LINK this is the CI Logon sub; for NEW_EMAIL
+    # it is the email address being added.
     sub: str = models.CharField(max_length=255)
+    # Defaults to the kind that needs the most care when approved by hand.
+    flow: str = models.CharField(
+        max_length=20,
+        choices=Flow.choices,
+        default=Flow.LOGIN_LINK,
+    )
     secret_uuid: str = models.CharField(
         max_length=255, unique=True, db_index=True
     )
