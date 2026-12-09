@@ -14,7 +14,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import as_completed
 from enum import IntEnum
-from importlib import import_module
 from typing import TYPE_CHECKING
 from typing import Any
 from urllib.parse import quote as urlquote
@@ -31,7 +30,6 @@ from django.contrib.auth import login
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.contrib.sessions.models import Session as DjangoSession
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
@@ -81,6 +79,9 @@ from knowledge_commons_profiles.cilogon.reserved_usernames import (
 )
 from knowledge_commons_profiles.cilogon.timing import TimingCollector
 from knowledge_commons_profiles.cilogon.timing import apply_header
+from knowledge_commons_profiles.cilogon.user_sessions import (
+    delete_sessions_for_user,
+)
 from knowledge_commons_profiles.common.middleware import maintenance_block
 from knowledge_commons_profiles.common.profiles_email import normalize_email
 from knowledge_commons_profiles.common.profiles_email import (
@@ -514,8 +515,6 @@ def silent_login(request):
 
 # ruff: noqa: PLR0913
 # ruff: noqa: C901
-# ruff: noqa: PLR0912
-# ruff: noqa: PLR0915
 def app_logout(
     request,
     redirect_behaviour: RedirectBehaviour = RedirectBehaviour.REDIRECT,
@@ -642,24 +641,9 @@ def app_logout(
         )
         logger.info(msg)
 
-        to_delete: list[DjangoSession] = []
-        session_store = import_module(settings.SESSION_ENGINE).SessionStore
-
-        for session in DjangoSession.objects.all():
-            decoded = session.get_decoded()
-            if decoded.get("_auth_user_id") == str(user.pk):
-                logger.info("Killing a session for %s", user_name)
-
-                # this kills sessions in REDIS
-                session_store(session.session_key).delete()
-
-                # and this kills sessions in the DjangoSession table
-                # which could be in the DB or in the Cache
-                # depending on what SessionStore is set
-                to_delete.append(session)
-
-        for session in to_delete:
-            session.delete()
+        # ends the sessions in the cache as well as the session table
+        ended = delete_sessions_for_user(user)
+        logger.info("Killed %s session(s) for %s", ended, user_name)
 
     logout(request)
 
