@@ -15,6 +15,7 @@ from django.apps import apps as django_apps
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.auth.models import Permission
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import RequestFactory
 from django.test import override_settings
 from django.urls import reverse
@@ -105,6 +106,40 @@ class PendingRowFlowTests(VerificationTestBase):
         send_new_email_verify("second@example.com", self.profile, self.request)
 
         self.assertEqual(EmailVerification.objects.get().flow, Flow.NEW_EMAIL)
+
+
+class CodeFromBeforeTheFlowColumnTests(VerificationTestBase):
+    """
+    While a release rolls out, processes still running the previous code
+    share the database with the new schema. They know nothing of the flow
+    column, so they leave it out of their inserts altogether.
+    """
+
+    def insert_without_flow(self):
+        table = EmailVerification._meta.db_table
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"INSERT INTO {table} "  # noqa: S608
+                "(sub, secret_uuid, profile_id, idp_name, created_at) "
+                "VALUES (%s, %s, %s, %s, now())",
+                [
+                    "http://cilogon.org/serverE/users/1",
+                    "old-code-uuid",
+                    self.profile.pk,
+                    "ORCID",
+                ],
+            )
+        return EmailVerification.objects.get(secret_uuid="old-code-uuid")
+
+    def test_a_row_saved_without_a_flow_is_accepted(self):
+        verification = self.insert_without_flow()
+
+        self.assertEqual(verification.profile, self.profile)
+
+    def test_a_row_saved_without_a_flow_is_treated_with_caution(self):
+        verification = self.insert_without_flow()
+
+        self.assertEqual(verification.flow, Flow.LOGIN_LINK)
 
 
 class ExistingRowsMigrationTests(VerificationTestBase):

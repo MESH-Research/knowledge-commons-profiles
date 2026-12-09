@@ -89,10 +89,14 @@ class EmailVerification(models.Model):
     # it is the email address being added.
     sub: str = models.CharField(max_length=255)
     # Defaults to the kind that needs the most care when approved by hand.
+    # The default also lives in the database: during a rollout, processes
+    # still running code from before this column existed leave it out of
+    # their inserts, which must not fail.
     flow: str = models.CharField(
         max_length=20,
         choices=Flow.choices,
         default=Flow.LOGIN_LINK,
+        db_default=Flow.LOGIN_LINK,
     )
     secret_uuid: str = models.CharField(
         max_length=255, unique=True, db_index=True
