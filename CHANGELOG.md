@@ -1,3 +1,13 @@
+## 4.75.0 (2026-12-09)
+
+### Feat
+
+- **cilogon**: record each session's user so logout needs no table scan
+
+### Fix
+
+- **cilogon**: stop logout loading the whole session table into memory
+
 ## 4.74.1 (2026-12-09)
 
 ### Fix
