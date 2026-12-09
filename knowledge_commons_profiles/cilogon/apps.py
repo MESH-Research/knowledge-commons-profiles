@@ -45,4 +45,7 @@ class CILogonConfig(AppConfig):
     verbose_name = _("CILogon")
 
     def ready(self):
+        # registers the receiver that records each session at sign-in
+        from knowledge_commons_profiles.cilogon import user_sessions  # noqa: F401
+
         _preload_oidc_metadata()

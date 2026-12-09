@@ -148,6 +148,32 @@ class EmailVerification(models.Model):
             verifications.delete()
 
 
+class UserSession(models.Model):
+    """
+    Records which signed-in sessions belong to which user.
+
+    Django keeps that fact only inside each session's signed data, so
+    without this table, ending all of a user's sessions means reading and
+    decoding every session there is. A row is written at sign-in; see
+    ``cilogon.user_sessions``.
+    """
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # Deliberately not a foreign key to the session table: sessions are
+    # ended through the session store, not the ORM, so nothing would
+    # cascade, and a row whose session has gone is harmless.
+    session_key = models.CharField(max_length=40, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "User session"
+        verbose_name_plural = "User sessions"
+
+    def __str__(self):
+        # never the key itself: it is a login credential
+        return f"Session for user {self.user_id}"
+
+
 DEFAULT_MAINTENANCE_TITLE = "Login temporarily unavailable"
 DEFAULT_MAINTENANCE_MESSAGE = (
     "<p>We are carrying out essential maintenance on the login system. "

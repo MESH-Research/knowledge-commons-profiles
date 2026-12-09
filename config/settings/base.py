@@ -259,6 +259,12 @@ X_FRAME_OPTIONS = "DENY"
 # Redis flush does not log everyone out (#589).
 SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
 SESSION_CACHE_ALIAS = "default"
+# Logging a user out everywhere finds their sessions from the record made at
+# sign-in (cilogon.UserSession). Sessions that began before that record was
+# kept are found only by reading the whole session table, which is slow.
+# Leave this on until `manage.py backfill_user_sessions` has been run after
+# the release that introduced the record, then turn it off.
+SESSION_SCAN_ON_LOGOUT = env.bool("SESSION_SCAN_ON_LOGOUT", default=True)
 
 # BROKER TIMING
 # ------------------------------------------------------------------------------
