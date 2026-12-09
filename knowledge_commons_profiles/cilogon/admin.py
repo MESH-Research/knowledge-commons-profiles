@@ -23,6 +23,7 @@ from knowledge_commons_profiles.cilogon.reserved_usernames import import_terms
 from knowledge_commons_profiles.cilogon.reserved_usernames import (
     serialize_reserved_terms,
 )
+from knowledge_commons_profiles.cilogon.views import LoginLinkedElsewhereError
 from knowledge_commons_profiles.cilogon.views import complete_verification
 
 if TYPE_CHECKING:
@@ -148,11 +149,11 @@ class EmailVerificationAdmin(admin.ModelAdmin):
                     f"({verification.get_flow_display()}).",
                 )
                 complete_verification(verification)
-        except IntegrityError:
+        except (IntegrityError, LoginLinkedElsewhereError):
             messages.error(
                 request,
                 f"Could not verify {label}: that login is already linked "
-                f"to an account.",
+                f"to a different account.",
             )
             return
 

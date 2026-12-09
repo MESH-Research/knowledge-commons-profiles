@@ -1509,6 +1509,45 @@ def associate_with_existing_profile(email, profile, request, userinfo):
     EmailVerification.garbage_collect()
 
 
+class LoginLinkedElsewhereError(Exception):
+    """
+    The login a pending verification would link is already linked to a
+    different account.
+    """
+
+
+def _is_linked_to(sub: str, profile: Profile | None) -> bool:
+    """
+    Whether this login is linked to exactly this account.
+
+    Accounts are compared by primary key and nothing else: two accounts
+    with the same name or email address are still different accounts.
+    """
+    if profile is None or profile.pk is None:
+        return False
+
+    return SubAssociation.objects.filter(
+        sub=sub, profile__isnull=False, profile_id=profile.pk
+    ).exists()
+
+
+def _spend(verify: EmailVerification) -> None:
+    """
+    Remove a completed verification, along with any other pending requests
+    to link the same login to the same account: they have nothing left to
+    do.
+    """
+    verify.delete()
+    EmailVerification.objects.filter(
+        sub=verify.sub,
+        profile=verify.profile,
+        flow__in=[
+            EmailVerification.Flow.REGISTRATION,
+            EmailVerification.Flow.LOGIN_LINK,
+        ],
+    ).delete()
+
+
 def complete_activation(verify: EmailVerification) -> Profile:
     """
     Do what clicking an activation link does, short of logging anybody in.
@@ -1530,14 +1569,36 @@ def complete_activation(verify: EmailVerification) -> Profile:
     ).exists()
 
     # create a sub association
-    SubAssociation.objects.create(
-        sub=sub,
-        profile=profile,
-        idp_name=idp_name,
-    )
+    try:
+        # in its own savepoint, so that a refusal by the database does not
+        # also undo the rest of the request
+        with transaction.atomic():
+            SubAssociation.objects.create(
+                sub=sub,
+                profile=profile,
+                idp_name=idp_name,
+            )
+    except IntegrityError:
+        # The login is already linked: a second emailed link, or the same
+        # one confirmed twice. That is only "already done" if it is linked
+        # to this very account.
+        if not _is_linked_to(sub, profile):
+            if SubAssociation.objects.filter(sub=sub).exists():
+                logger.warning(
+                    "Refused verification %s: its login is already linked "
+                    "to a different account",
+                    verify.pk,
+                )
+                raise LoginLinkedElsewhereError from None
+            # not about who the login belongs to after all
+            raise
 
-    # delete the verification as it's no longer needed
-    verify.delete()
+        _spend(verify)
+        return profile
+
+    # delete the verification as it's no longer needed, along with any
+    # spare ones asking for the same thing
+    _spend(verify)
 
     # send a message to the webhooks
     send_association_message(sub=sub, kc_id=profile.username)
@@ -1654,7 +1715,13 @@ def activate(request, secret_key: str):
         )
 
     # POST: consume the token and run side effects
-    profile = complete_activation(verify)
+    try:
+        profile = complete_activation(verify)
+    except LoginLinkedElsewhereError:
+        # nobody is logged in: the login belongs to a different account
+        return render(
+            request, "cilogon/verification_conflict.html", status=409
+        )
 
     # Log the user in so they don't have to go through OAuth again
     try:
