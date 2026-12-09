@@ -1,3 +1,10 @@
+## 4.74.0 (2026-12-09)
+
+### Feat
+
+- **sentry**: keep personal data out of what is sent to Sentry
+- **sentry**: tag events with the release that produced them
+
 ## 4.73.1 (2026-12-09)
 
 ### Fix
