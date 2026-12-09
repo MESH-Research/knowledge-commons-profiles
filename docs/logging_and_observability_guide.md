@@ -116,6 +116,7 @@ sentry_sdk.init(
     dsn=SENTRY_DSN,
     integrations=integrations,
     environment=env("SENTRY_ENVIRONMENT", default="production"),
+    release=SENTRY_RELEASE,
     traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=1.0),
     _experiments={"enable_logs": True},
 )
@@ -135,6 +136,35 @@ sentry_sdk.init(
 - Reduced integration complexity for development
 - Same error capture capabilities
 - Environment-specific tagging for issue separation
+
+### Releases
+
+Every event is tagged with the release that produced it, so Sentry can show which version an error first appeared in, flag an issue that comes back in a later version as a regression, and narrow the suspect commits to those in that release.
+
+**The name.** A release is named `kc-profiles@<version>+<short sha>`, for example `kc-profiles@4.73.1+ccdc4a0`. The version is the one commitizen maintains in `knowledge_commons_profiles/__version__.py`. The short SHA is needed as well because commits that do not warrant a version bump (`build:`, `chore:` and so on) are still deployed, and each of those builds must be told apart.
+
+**One source for the name.** Two things have to agree on it exactly, or Sentry files the events under one release and the commits and deploy under another:
+
+- the running app, which reads `GIT_SHA` (baked into the image by CI) and exposes the name as `settings.SENTRY_RELEASE`. This covers the main app and the IDMS service in both production and dev, since their settings inherit it;
+- CI, which registers the release, its commits and the deploy in the "Set a Sentry release" step of `.github/workflows/ci.yml`.
+
+Both take it from `knowledge_commons_profiles/sentry_release.py`. CI runs that file as a script, after the version bump and against the commit the images are built from:
+
+```bash
+python3 -m knowledge_commons_profiles.sentry_release <git sha>
+```
+
+Off CI (local development, tests) `GIT_SHA` is `unknown`, the release is `None`, and events carry no release.
+
+**Resolving an issue from a commit.** Put the Sentry issue's short ID in the commit message footer:
+
+```
+fix(cilogon): give the verification flow a database default
+
+Fixes KC-PROFILES-68
+```
+
+Sentry resolves the issue once a release containing that commit is deployed, and reopens it as a regression if the error is seen again in a later release.
 
 ### Sentry Usage Throughout Application
 

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import environ
 
+from knowledge_commons_profiles.sentry_release import sentry_release
+
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
 # knowledge_commons_profiles/
 APPS_DIR = BASE_DIR / "knowledge_commons_profiles"
@@ -24,6 +26,9 @@ if READ_DOT_ENV_FILE:
 GIT_SHA = env("GIT_SHA", default="unknown")
 BUILD_TAG = env("BUILD_TAG", default="unknown")
 APP_BRANCH = env("APP_BRANCH", default="unknown")
+# The release every Sentry event is tagged with. CI registers the release
+# under the same name, taken from the same function. None off-CI.
+SENTRY_RELEASE = sentry_release(GIT_SHA)
 
 # GENERAL
 # ------------------------------------------------------------------------------
