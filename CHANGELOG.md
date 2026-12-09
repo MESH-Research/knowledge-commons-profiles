@@ -1,3 +1,9 @@
+## 4.73.1 (2026-12-09)
+
+### Fix
+
+- **cilogon**: give the verification flow a database default
+
 ## 4.73.0 (2026-12-04)
 
 ### Feat
