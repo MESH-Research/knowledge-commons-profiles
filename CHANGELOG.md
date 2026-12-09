@@ -1,3 +1,9 @@
+## 4.74.1 (2026-12-09)
+
+### Fix
+
+- **idms**: stop uvicorn probing Django for lifespan support
+
 ## 4.74.0 (2026-12-09)
 
 ### Feat
