@@ -522,6 +522,43 @@ LOGOUT_ENDPOINTS = [
 
 ---
 
+## How Profiles finds a user's sessions
+
+Django records which user a session belongs to only inside the session's
+signed data. To end all of a user's sessions without reading every session
+there is, Profiles keeps its own record:
+
+- **At sign-in**, a `UserSession` row (user, session key) is written by a
+  receiver on Django's `user_logged_in` signal
+  (`knowledge_commons_profiles/cilogon/user_sessions.py`).
+- **At logout**, `delete_sessions_for_user` looks up that user's rows, ends
+  each session through the session store (cache copy and database row), and
+  removes the rows.
+
+### Operating it
+
+| Command | When | What it does |
+|---------|------|--------------|
+| `manage.py backfill_user_sessions` | Once, after every server is running a release that records sessions | Records live signed-in sessions that began before recording was introduced. Safe to re-run |
+| `manage.py clearsessions` (Django) | On a schedule | Deletes expired rows from the session table, which otherwise grows without limit |
+| `manage.py prune_user_sessions` | On the same schedule, after `clearsessions` | Removes records whose session has expired or gone. Leftover records are harmless; this keeps the table small |
+
+Until the backfill has run, `SESSION_SCAN_ON_LOGOUT` (default on) makes
+logout read the session table as well, so that no older session is missed.
+That read is memory-bounded but slow on a large table. Once the backfill has
+completed, set `SESSION_SCAN_ON_LOGOUT=False`.
+
+Run the backfill only after the rollout has finished: a server still running
+the previous release creates sessions without a record.
+
+The migration that creates the `UserSession` table can be applied before or
+after the code is deployed. Older code ignores the table. Newer code running
+without it still signs people in and logs them out, by reading the session
+table, and reports an error for each sign-in until the migration is applied;
+sessions begun in that window are picked up by the backfill.
+
+---
+
 ## Part 3: Security Considerations
 
 ### 3.1 Bearer Token
