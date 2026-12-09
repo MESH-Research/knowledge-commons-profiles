@@ -119,6 +119,7 @@ sentry_sdk.init(
     release=SENTRY_RELEASE,
     traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=1.0),
     _experiments={"enable_logs": True},
+    **privacy_options(),
 )
 ```
 
@@ -165,6 +166,38 @@ Fixes KC-PROFILES-68
 ```
 
 Sentry resolves the issue once a release containing that commit is deployed, and reopens it as a regression if the error is seen again in a later release.
+
+### Personal data
+
+Nothing that identifies a person by name or contact details should reach Sentry. Local variables are still sent, because they are what makes a stack trace useful, so they are scrubbed inside the app before anything leaves it. The rules live in `knowledge_commons_profiles/sentry_scrubbing.py` and are applied to every `sentry_sdk.init` through `privacy_options()`; they cover error events, performance traces and forwarded log records alike.
+
+**Removed**
+
+- Email addresses and visitors' IP addresses, wherever they appear in text: variable values, exception messages, log lines, breadcrumbs, URLs and query strings.
+- Anything held under a name that marks it as personal, such as `email`, `full_name`, `given_name` or `family_name`. This applies to local variables, to dictionary keys at any depth, and to `key='value'` pairs written out inside text (so a logged `userinfo` dictionary is covered).
+- The row, or the key value, that Postgres quotes in a constraint error.
+- Local variables of library code (Django, psycopg and so on). Values travel through those frames without names, for example as SQL parameters, so there is nothing to recognise them by. The frames themselves stay in the trace.
+- Submitted form data and cookies, which are never sent.
+
+**Kept**
+
+- The profile id, the CILogon ID and the username, because they are how the affected account is found again in our own database.
+- Database records in local variables, shown as `<Profile: pk=67805>` rather than by their `__str__`, which for a profile is the person's name.
+
+**What it cannot do**
+
+A person's name in free text cannot be recognised when nothing marks it as one. Both of these would send the name:
+
+```python
+logger.info("Updated profile for %s", profile.name)   # use profile.pk
+raise ValueError(f"No affiliation for {profile.name}")  # use profile.pk
+```
+
+Refer to people by id in log and exception messages, and hold personal values in variables named for what they are (`full_name`, not `x`). To cover a new kind of personal field, add its name to `PERSONAL_KEYS` in `sentry_scrubbing.py`.
+
+If the scrubbing itself fails, the error is still reported, but stripped to its type and stack frames with a `scrubbing_failed` marker; traces and log records that cannot be scrubbed are dropped.
+
+Sentry's own server-side data scrubbing (Project Settings → Security & Privacy) is worth leaving on as a second layer, but it runs after the data has left us, so it is not what this relies on.
 
 ### Sentry Usage Throughout Application
 
