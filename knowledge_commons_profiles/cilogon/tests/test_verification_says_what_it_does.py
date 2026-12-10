@@ -15,6 +15,7 @@ from knowledge_commons_profiles.cilogon.tests.test_base import CILogonTestBase
 from knowledge_commons_profiles.cilogon.views import (
     associate_with_existing_profile,
 )
+from knowledge_commons_profiles.cilogon.views import describe_login
 from knowledge_commons_profiles.cilogon.views import send_new_email_verify
 from knowledge_commons_profiles.cilogon.views import (
     send_registration_verification_email,
@@ -138,6 +139,69 @@ class EmailTests(SaysWhatItDoesTestBase):
 
         self.assertNotIn(
             "<a href='https://evil.example'", self.html(mail.outbox[-1])
+        )
+
+
+class WhatTheProviderSaysIsNotTrustedTests(SaysWhatItDoesTestBase):
+    """
+    The name and address come from the login provider, where people can
+    often set them to anything. They are shown to somebody deciding whether
+    to approve a login, so they must not be able to carry a message.
+    """
+
+    def test_an_ordinary_name_is_kept(self):
+        self.assertEqual(describe_login(USERINFO)["name"], "Rowan Requester")
+
+    def test_an_ordinary_address_is_kept(self):
+        self.assertEqual(
+            describe_login(USERINFO)["email"], "rowan@university.example"
+        )
+
+    def test_a_name_carrying_a_web_address_is_left_out(self):
+        for name in (
+            "Support: visit https://evil.example now",
+            "go to www.evil.example",
+            "evil.example/reset",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    describe_login({**USERINFO, "name": name})["name"], ""
+                )
+
+    def test_a_long_name_is_cut_short(self):
+        name = describe_login({**USERINFO, "name": "A" * 5000})["name"]
+
+        self.assertLessEqual(len(name), 100)
+
+    def test_line_breaks_cannot_be_used_to_lay_out_a_message(self):
+        name = describe_login(
+            {**USERINFO, "name": "Rowan\n\n\tURGENT\r\nact now\x00"}
+        )["name"]
+
+        self.assertEqual(name, "Rowan URGENT act now")
+
+    def test_something_that_is_not_an_address_is_left_out(self):
+        for email in ("click here to secure your account", "a@b", "<x>@y.z"):
+            with self.subTest(email=email):
+                self.assertEqual(
+                    describe_login({**USERINFO, "email": email})["email"], ""
+                )
+
+    def test_a_provider_name_is_cleaned_too(self):
+        idp_name = describe_login(
+            {**USERINFO, "idp_name": "Test\nUniversity " + "x" * 5000}
+        )["idp_name"]
+
+        self.assertTrue(idp_name.startswith("Test University"))
+        self.assertLessEqual(len(idp_name), 100)
+
+    def test_values_that_are_not_text_are_left_out(self):
+        described = describe_login(
+            {"name": ["a"], "email": {"x": 1}, "idp_name": 5}
+        )
+
+        self.assertEqual(
+            described, {"idp_name": "", "name": "", "email": ""}
         )
 
 

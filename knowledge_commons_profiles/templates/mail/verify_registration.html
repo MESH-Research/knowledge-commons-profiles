@@ -214,6 +214,7 @@
         <div class="highlight-box">
             <strong>The login it was registered with:</strong> {{ login.idp_name|default:"a login provider" }}{% if login.name or login.email %} — {{ login.name }}{% if login.email %} ({{ login.email }}){% endif %}{% endif %}
         </div>
+        <p class="confirm-note">These details are as reported by the login provider. We cannot check that the name is genuine.</p>
         <p>Activating the account lets that login sign in to it.</p>
         <div class="highlight-box">
             <strong>If you registered this account:</strong> <a href="https://{{ request.get_host }}{% url "activate" uuid %}">activate it now</a>.

@@ -214,6 +214,7 @@
         <div class="highlight-box">
             <strong>The login they asked to add:</strong> {{ login.idp_name|default:"a login provider" }}{% if login.name or login.email %} — {{ login.name }}{% if login.email %} ({{ login.email }}){% endif %}{% endif %}
         </div>
+        <p class="confirm-note">These details are as reported by the login provider. We cannot check that the name is genuine.</p>
         <p>If you confirm, that login will be able to sign in to <strong>{{ username }}</strong> with full access to it.</p>
         <p><strong>If this was not you, do NOT click the link below.</strong> Nothing will change, and the request will expire.</p>
         <div class="highlight-box">

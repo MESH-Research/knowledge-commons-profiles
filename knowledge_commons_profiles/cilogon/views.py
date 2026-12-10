@@ -1473,25 +1473,64 @@ def association(request):
     return render(request, "cilogon/association.html", context)
 
 
+# The longest name, or name of a provider, shown to somebody who is deciding
+# whether to approve a login.
+CLAIM_LIMIT = 100
+
+# Anything in a name that an email program or a reader would take for a link.
+_LOOKS_LIKE_A_LINK = re.compile(
+    r"://|www\.|[a-z0-9-]\.[a-z]{2,}", re.IGNORECASE
+)
+
+
+def _clean_claim(value, limit: int = CLAIM_LIMIT) -> str:
+    """
+    One line of plain text, of limited length, from something a login
+    provider said. Anything that is not text becomes nothing.
+    """
+    if not isinstance(value, str):
+        return ""
+
+    printable = "".join(ch if ch.isprintable() else " " for ch in value)
+    return " ".join(printable.split())[:limit].strip()
+
+
 def describe_login(userinfo: dict | None) -> dict:
     """
     What the login provider says about whoever is signed in, for showing to
     the person asked to approve that login: where it is from, and the name
     and email address the provider gives for it.
+
+    None of it can be trusted. Many providers let people set their name to
+    anything, and it is shown to somebody making a security decision, so it
+    is cut down to something that cannot carry a message: one short line,
+    no links, and an address only if it is one.
     """
     userinfo = userinfo or {}
-    name = userinfo.get("name") or " ".join(
-        part
-        for part in (
-            userinfo.get("given_name"),
-            userinfo.get("family_name"),
+
+    name = _clean_claim(userinfo.get("name")) or _clean_claim(
+        " ".join(
+            part
+            for part in (
+                _clean_claim(userinfo.get("given_name")),
+                _clean_claim(userinfo.get("family_name")),
+            )
+            if part
         )
-        if part
     )
+    if _LOOKS_LIKE_A_LINK.search(name):
+        name = ""
+
+    email = _clean_claim(userinfo.get("email"), limit=254)
+    try:
+        validate_email(email)
+    except DjangoValidationError:
+        email = ""
+
     return {
-        "idp_name": userinfo.get("idp_name") or "",
-        "name": name or "",
-        "email": userinfo.get("email") or "",
+        "idp_name": _clean_claim(userinfo.get("idp_name")),
+        "name": name,
+        "email": email,
     }
 
 
