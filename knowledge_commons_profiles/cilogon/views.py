@@ -966,6 +966,38 @@ def new_email_verified(request, secret_key):
             status=410,
         )
 
+    if verify.flow != EmailVerification.Flow.NEW_EMAIL:
+        # an activation link: it does something else entirely, and is left
+        # untouched for its proper use
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email"},
+            status=410,
+        )
+
+    if (
+        verify.profile is None
+        or verify.profile.username != request.user.username
+    ):
+        # Whoever receives the email must also be signed in to the account
+        # that asked for the address. Without this, anybody sent the link
+        # by mistake could attach their address to somebody else's account.
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email", "wrong_account": True},
+            status=403,
+        )
+
+    if verify.is_expired():
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email", "expired": True},
+            status=410,
+        )
+
     if request.method in ("GET", "HEAD"):
         return render(
             request,
@@ -1693,6 +1725,16 @@ def activate(request, secret_key: str):
             request,
             "cilogon/verification_invalid.html",
             {"flow": "activate"},
+            status=410,
+        )
+
+    if verify.flow == EmailVerification.Flow.NEW_EMAIL:
+        # An "add this email" link proves only that somebody can read mail
+        # at an address. It must never link a login or sign anybody in.
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email"},
             status=410,
         )
 

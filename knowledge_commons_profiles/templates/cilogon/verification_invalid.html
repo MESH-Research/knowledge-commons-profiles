@@ -7,9 +7,17 @@
   <div class="container" id="main_container">
     <div class="row">
       <div class="col-12">
-        <h1 class="h1-associate">This Link Is No Longer Valid</h1>
+        <h1 class="h1-associate">
+          {% if wrong_account %}
+            This Link Belongs to a Different Account
+          {% else %}
+            This Link Is No Longer Valid
+          {% endif %}
+        </h1>
         <h3 class="h3-associate">
-          {% if expired %}
+          {% if wrong_account %}
+            You are signed in to a different account from the one that asked to add this email address.
+          {% elif expired %}
             Your verification link has expired.
           {% else %}
             This verification link is no longer valid — it may already have been used.
@@ -18,10 +26,13 @@
         <div>
           <div class="associate-steps">
             <div class="associate-step">
-              Verification links are single-use and expire after a short time.
-              {% if flow == "new_email" %}
+              {% if wrong_account %}
+                Nothing has been changed. Please sign out, sign in to the account you want to add the address to, and open the link again.
+              {% elif flow == "new_email" %}
+                Verification links are single-use and expire after a short time.
                 Please <a class="a-associate" href="{% url 'login' %}">sign in</a> and try adding the email again from your account settings.
               {% else %}
+                Verification links are single-use and expire after a short time.
                 Please <a class="a-associate" href="{% url 'login' %}">sign in again</a> to request a new verification link.
               {% endif %}
             </div>

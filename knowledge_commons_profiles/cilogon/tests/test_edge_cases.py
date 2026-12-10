@@ -328,6 +328,7 @@ class TestNewEmailVerifiedUnauthenticated(TestCase):
             sub="newemail@example.com",
             secret_uuid="test-uuid-123",
             profile=self.profile,
+            flow=EmailVerification.Flow.NEW_EMAIL,
         )
 
         request = self.factory.post("/new-email-verified/test-uuid-123/")
@@ -352,6 +353,7 @@ class TestNewEmailVerifiedUnauthenticated(TestCase):
             sub="newemail@example.com",
             secret_uuid="test-uuid-123",
             profile=self.profile,
+            flow=EmailVerification.Flow.NEW_EMAIL,
         )
 
         request = self.factory.get("/new-email-verified/test-uuid-123/")
