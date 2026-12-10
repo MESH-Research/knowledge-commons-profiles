@@ -71,6 +71,8 @@ from knowledge_commons_profiles.cilogon.oauth import should_prompt_login
 from knowledge_commons_profiles.cilogon.oauth import store_session_variables
 from knowledge_commons_profiles.cilogon.oauth import sync_email_to_wordpress
 from knowledge_commons_profiles.cilogon.oauth import validate_return_to
+from knowledge_commons_profiles.cilogon.requesters import forget_requesters
+from knowledge_commons_profiles.cilogon.requesters import record_requester
 from knowledge_commons_profiles.cilogon.reserved_usernames import (
     get_reserved_patterns,
 )
@@ -1578,14 +1580,19 @@ def send_registration_verification_email(
 
     uuid = uuid4().hex
 
+    login = describe_login({"idp_name": idp_name, **(userinfo or {})})
+
     # create a new EmailVerification entry
-    _ = EmailVerification.objects.create(
+    verification = EmailVerification.objects.create(
         secret_uuid=uuid,
         profile=profile,
         sub=cilogon_sub,
         idp_name=idp_name,
         flow=EmailVerification.Flow.REGISTRATION,
     )
+
+    # for an admin who is later asked to verify this by hand
+    record_requester(verification, login)
 
     # replace the email for testing purposes
     email = sanitize_email_for_dev(email)
@@ -1597,7 +1604,7 @@ def send_registration_verification_email(
             "uuid": uuid,
             "request": request,
             "username": profile.username,
-            "login": describe_login({"idp_name": idp_name, **(userinfo or {})}),
+            "login": login,
         },
         template_file="mail/verify_registration.html",
         subject="Activate your Knowledge Commons account",
@@ -1610,14 +1617,19 @@ def send_registration_verification_email(
 def associate_with_existing_profile(email, profile, request, userinfo):
     uuid = uuid4().hex
 
+    login = describe_login(userinfo)
+
     # create a new EmailVerification entry
-    _ = EmailVerification.objects.create(
+    verification = EmailVerification.objects.create(
         secret_uuid=uuid,
         profile=profile,
         sub=userinfo.get("sub", ""),
         idp_name=userinfo.get("idp_name", ""),
         flow=EmailVerification.Flow.LOGIN_LINK,
     )
+
+    # for an admin who is later asked to verify this by hand
+    record_requester(verification, login)
 
     # replace the email for testing purposes
     email = sanitize_email_for_dev(email)
@@ -1629,7 +1641,7 @@ def associate_with_existing_profile(email, profile, request, userinfo):
             "uuid": uuid,
             "request": request,
             "username": profile.username,
-            "login": describe_login(userinfo),
+            "login": login,
         },
         template_file="mail/associate.html",
         subject="Confirm a new login for your Knowledge Commons account",
@@ -1684,15 +1696,21 @@ def _spend(verify: EmailVerification) -> None:
     to link the same login to the same account: they have nothing left to
     do.
     """
-    verify.delete()
-    EmailVerification.objects.filter(
+    spares = EmailVerification.objects.filter(
         sub=verify.sub,
         profile=verify.profile,
         flow__in=[
             EmailVerification.Flow.REGISTRATION,
             EmailVerification.Flow.LOGIN_LINK,
         ],
-    ).delete()
+    )
+    finished = {verify.pk, *spares.values_list("pk", flat=True)}
+
+    verify.delete()
+    spares.delete()
+
+    # and the notes of who asked for them
+    forget_requesters(finished)
 
 
 def complete_activation(verify: EmailVerification) -> Profile:

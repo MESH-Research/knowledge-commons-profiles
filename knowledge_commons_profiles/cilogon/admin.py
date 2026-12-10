@@ -19,6 +19,10 @@ from knowledge_commons_profiles.cilogon.models import EmailVerification
 from knowledge_commons_profiles.cilogon.models import MaintenanceMode
 from knowledge_commons_profiles.cilogon.models import ReservedUsername
 from knowledge_commons_profiles.cilogon.models import SubAssociation
+from knowledge_commons_profiles.cilogon.requesters import (
+    provider_email_is_on_account,
+)
+from knowledge_commons_profiles.cilogon.requesters import requester_of
 from knowledge_commons_profiles.cilogon.reserved_usernames import import_terms
 from knowledge_commons_profiles.cilogon.reserved_usernames import (
     serialize_reserved_terms,
@@ -65,6 +69,8 @@ class EmailVerificationAdmin(admin.ModelAdmin):
         "request_kind",
         "login_or_email",
         "idp_name",
+        "asked_by",
+        "address_is_on_account",
         "created_at",
         "link_expired",
     ]
@@ -94,6 +100,46 @@ class EmailVerificationAdmin(admin.ModelAdmin):
     def link_expired(self, obj):
         return obj.is_expired()
 
+    @admin.display(description="Asked by (says the login provider)")
+    def asked_by(self, obj):
+        requester = requester_of(obj)
+        if requester is None:
+            return "(not recorded)"
+        return f"{requester.name} <{requester.email}>".strip()
+
+    @admin.display(
+        description="That address is on the account", boolean=True
+    )
+    def address_is_on_account(self, obj):
+        return provider_email_is_on_account(requester_of(obj), obj.profile)
+
+    def _describe_for_approval(self, verification: EmailVerification):
+        """
+        Attach what an admin needs in order to judge a request: who the
+        login provider says asked, whether that fits the account, and what
+        the account already has.
+        """
+        is_login = verification.flow != EmailVerification.Flow.NEW_EMAIL
+        profile = verification.profile
+
+        verification.requester = requester_of(verification)
+        verification.requester_matches = provider_email_is_on_account(
+            verification.requester, profile
+        )
+        verification.existing_logins = (
+            list(SubAssociation.objects.filter(profile=profile))
+            if profile
+            else []
+        )
+        # approving would be refused, and suggests two people are involved
+        verification.linked_elsewhere = (
+            is_login
+            and SubAssociation.objects.filter(sub=verification.sub)
+            .exclude(profile=profile)
+            .exists()
+        )
+        return verification
+
     @admin.action(
         description="Verify selected (as if they had clicked the emailed link)",
         permissions=["change"],
@@ -103,9 +149,12 @@ class EmailVerificationAdmin(admin.ModelAdmin):
         Complete the selected verifications, after a confirmation page that
         spells out what each one will do.
         """
-        verifications = queryset.select_related("profile")
+        verifications = list(queryset.select_related("profile"))
 
         if request.POST.get("confirm") != "yes":
+            for verification in verifications:
+                self._describe_for_approval(verification)
+
             context = {
                 **self.admin_site.each_context(request),
                 "title": "Verify without the emailed link",
@@ -115,6 +164,12 @@ class EmailVerificationAdmin(admin.ModelAdmin):
                 # account, so these need checking before they are approved.
                 "has_login_link": any(
                     verification.flow == EmailVerification.Flow.LOGIN_LINK
+                    for verification in verifications
+                ),
+                # The login's provider gives an address the account does
+                # not hold: on the face of it, somebody else's login.
+                "has_mismatch": any(
+                    verification.requester_matches is False
                     for verification in verifications
                 ),
                 "action_checkbox_name": ACTION_CHECKBOX_NAME,

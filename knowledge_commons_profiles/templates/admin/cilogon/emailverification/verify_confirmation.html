@@ -22,6 +22,17 @@
       to link their own login to an account by typing in that account's email
       address. Approving the request lets that login sign in as the account,
       so first make sure the request really came from the account's owner.
+      Only act on a request that reached you from an address already on the
+      account.
+    </p>
+  {% endif %}
+
+  {% if has_mismatch %}
+    <p class="errornote">
+      <strong>At least one of these logins looks like somebody else's.</strong>
+      Its provider gives an address that is not on the account it would be
+      let into. Do not approve it unless the account's owner has confirmed,
+      from an address already on the account, that the login is theirs.
     </p>
   {% endif %}
 
@@ -30,6 +41,7 @@
       <tr>
         <th scope="col">Account</th>
         <th scope="col">What approving does</th>
+        <th scope="col">Who asked, according to the login provider</th>
         <th scope="col">Requested</th>
       </tr>
     </thead>
@@ -40,7 +52,21 @@
             {% if verification.profile %}
               {{ verification.profile.admin_display }}
               <br />
-              {{ verification.profile.email }}
+              Primary address: {{ verification.profile.email }}
+              <br />
+              Other addresses:
+              {% for address in verification.profile.emails %}
+                {{ address }}{% if not forloop.last %},{% endif %}
+              {% empty %}
+                none
+              {% endfor %}
+              <br />
+              Logins it already has:
+              {% for login in verification.existing_logins %}
+                {{ login.idp_name|default:"unnamed provider" }}{% if not forloop.last %},{% endif %}
+              {% empty %}
+                none
+              {% endfor %}
             {% else %}
               (no profile)
             {% endif %}
@@ -59,6 +85,31 @@
               <code>{{ verification.sub }}</code>
               {% if verification.idp_name %}({{ verification.idp_name }}){% endif %}
               sign in as this existing account.
+            {% endif %}
+          </td>
+          <td>
+            {% if verification.flow == "new_email" %}
+              No login is involved.
+            {% elif verification.requester %}
+              {{ verification.requester.name|default:"(no name given)" }}
+              <br />
+              {{ verification.requester.email|default:"(no address given)" }}
+              <br />
+              {% if verification.requester_matches %}
+                That address is on this account. This supports the request
+                but does not prove it.
+              {% elif verification.requester_matches is False %}
+                <strong>That address is not on this account.</strong>
+              {% else %}
+                Nothing to compare with the account.
+              {% endif %}
+            {% else %}
+              Not recorded.
+            {% endif %}
+            {% if verification.linked_elsewhere %}
+              <br />
+              <strong>This login is already linked to a different account,</strong>
+              so approving will be refused.
             {% endif %}
           </td>
           <td>

@@ -133,10 +133,10 @@ class EmailVerification(models.Model):
         """
         Garbage collect this object if it is older than the configured limit
         """
-        verifications = EmailVerification.objects.filter(
-            created_at__lt=datetime.datetime.now(tz=datetime.UTC)
-            - datetime.timedelta(hours=settings.VERIFICATION_LIMIT_HOURS)
+        cutoff = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(
+            hours=settings.VERIFICATION_LIMIT_HOURS
         )
+        verifications = EmailVerification.objects.filter(created_at__lt=cutoff)
 
         count = verifications.count()
 
@@ -146,6 +146,14 @@ class EmailVerification(models.Model):
 
             # delete the verifications
             verifications.delete()
+
+        # and the notes of who asked for them, which are no use without
+        # them (imported here because that module needs this one)
+        from knowledge_commons_profiles.cilogon.requesters import (
+            forget_requesters_before,
+        )
+
+        forget_requesters_before(cutoff)
 
 
 class UserSession(models.Model):
@@ -172,6 +180,32 @@ class UserSession(models.Model):
     def __str__(self):
         # never the key itself: it is a login credential
         return f"Session for user {self.user_id}"
+
+
+class VerificationRequester(models.Model):
+    """
+    What the login provider said about whoever asked for a pending
+    verification: the name and email address it gives for their login.
+
+    Shown to an admin who is asked to verify somebody by hand, so that they
+    can see whether the login plausibly belongs to the account's owner.
+    See ``cilogon.requesters``.
+    """
+
+    # Deliberately not a foreign key: this is an optional note beside the
+    # pending request, and nothing that handles a pending request should
+    # depend on this table being there or be slowed by a cascade into it.
+    verification_id = models.PositiveBigIntegerField(unique=True)
+    email = models.CharField(max_length=255, blank=True)
+    name = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Verification requester"
+        verbose_name_plural = "Verification requesters"
+
+    def __str__(self):
+        return f"Requester of verification {self.verification_id}"
 
 
 DEFAULT_MAINTENANCE_TITLE = "Login temporarily unavailable"
