@@ -170,6 +170,13 @@ class OtherPendingLinksTests(AlreadyLinkedTestBase):
 class ActivationLinkTests(AlreadyLinkedTestBase):
     """What the person sees when they confirm the emailed link."""
 
+    def setUp(self):
+        super().setUp()
+        # the browser that asked: signed in at CILogon with this login
+        session = self.client.session
+        session["oidc_userinfo"] = {"sub": SUB}
+        session.save()
+
     def confirm(self, verification):
         return self.client.post(
             reverse("activate", args=[verification.secret_uuid])

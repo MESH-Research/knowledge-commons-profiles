@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Sign In to Confirm
+{% endblock title %}
+{% block content %}
+  <div class="container" id="main_container">
+    <div class="row">
+      <div class="col-12">
+        <h1 class="h1-associate">Sign In to Confirm This Request</h1>
+        <h3 class="h3-associate">
+          This link can only be confirmed by the person who asked for it, signed in with the login it is for{% if idp_name %} ({{ idp_name }}){% endif %}.
+        </h3>
+        <div>
+          <div class="associate-steps">
+            <div class="associate-step">
+              <strong>If you asked for this:</strong>
+              you are not signed in with that login in this browser. Please
+              <a class="a-associate" href="{{ login_url }}">sign in with it now</a>
+              and you will be brought straight back here to confirm.
+            </div>
+            <div class="associate-step">
+              <strong>If you did not ask for this:</strong>
+              somebody else has tried to connect their login to an account that uses your email address.
+              Do not sign in. Close this page and nothing will change.
+            </div>
+          </div>
+          <p class="p-associate">
+            If you have any trouble, please email <a class="a-associate" href="mailto:hello@hcommons.org">hello@hcommons.org</a>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock content %}

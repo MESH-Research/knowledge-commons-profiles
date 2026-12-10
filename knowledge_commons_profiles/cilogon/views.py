@@ -114,6 +114,10 @@ logger = logging.getLogger(__name__)
 MAX_FULL_NAME_LENGTH = 100
 
 
+# Session key under which an activation link waits while its holder signs in.
+PENDING_ACTIVATION_KEY = "pending_activation"
+
+
 class RedirectBehaviour(IntEnum):
     """
     Enum for whether to flush logout to other sources
@@ -205,6 +209,15 @@ def cilogon_login(request):
     app_logout(request, redirect_behaviour=RedirectBehaviour.NO_REDIRECT)
     request.session.flush()
 
+    # An activation link was opened in a browser that had not signed in
+    # with the login it is for. Remember it, to return there afterwards.
+    activation = request.GET.get("activation", "")
+    if (
+        activation
+        and EmailVerification.objects.filter(secret_uuid=activation).exists()
+    ):
+        request.session[PENDING_ACTIVATION_KEY] = activation
+
     # Store broker return_to in session before CILogon redirect
     if return_to and validate_return_to(return_to):
         request.session["broker_return_to"] = return_to
@@ -266,6 +279,9 @@ def callback(request):
 
     userinfo = store_session_variables(request, token)
 
+    # an activation link that was waiting for this sign-in (see activate)
+    pending_activation = request.session.pop(PENDING_ACTIVATION_KEY, None)
+
     # our linking logic:
     # see whether we have a sub object
     sub_association: SubAssociation = (
@@ -317,6 +333,11 @@ def callback(request):
 
         # return to the profile page
         return redirect(reverse("my_profile"))
+
+    if pending_activation:
+        # back to the link, which decides for itself whether this login is
+        # the one it was issued for
+        return redirect(reverse("activate", args=[pending_activation]))
 
     # no, no user. Redirect to the profile association page
     return redirect(reverse("associate"))
@@ -1546,6 +1567,23 @@ def associate_with_existing_profile(email, profile, request, userinfo):
     EmailVerification.garbage_collect()
 
 
+def _asked_from_this_browser(request, verify: EmailVerification) -> bool:
+    """
+    Whether this browser is signed in at CILogon with the very login that a
+    pending verification would link.
+
+    Anybody can ask to link their login to an account by typing in its
+    email address, and the link then goes to the account's owner. Holding
+    the link is therefore not enough to confirm it: the owner could be
+    talked into approving a stranger's login, and whoever else reads the
+    mailbox could use it to get in. Only the browser that proved, at
+    CILogon, that it controls the login may confirm.
+    """
+    userinfo = request.session.get("oidc_userinfo") or {}
+    sub = userinfo.get("sub")
+    return isinstance(sub, str) and bool(sub.strip()) and sub == verify.sub
+
+
 class LoginLinkedElsewhereError(Exception):
     """
     The login a pending verification would link is already linked to a
@@ -1749,6 +1787,19 @@ def activate(request, secret_key: str):
             "cilogon/verification_invalid.html",
             {"flow": "activate", "expired": True},
             status=410,
+        )
+
+    if not _asked_from_this_browser(request, verify):
+        # Nothing is confirmed, consumed or revealed. Offer the way through
+        # for the person who did ask but opened the link somewhere else.
+        return render(
+            request,
+            "cilogon/verification_sign_in.html",
+            {
+                "idp_name": verify.idp_name,
+                "login_url": f"{reverse('login')}?activation={secret_key}",
+            },
+            status=403,
         )
 
     if request.method in ("GET", "HEAD"):
