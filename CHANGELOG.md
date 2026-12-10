@@ -1,3 +1,9 @@
+## 4.75.1 (2026-12-10)
+
+### Fix
+
+- **cilogon**: stop activation failing when the login is already linked
+
 ## 4.75.0 (2026-12-09)
 
 ### Feat
