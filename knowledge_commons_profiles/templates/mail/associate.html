@@ -208,20 +208,18 @@
 
     <!-- Main Content -->
     <div class="content">
-        <h1>Welcome to Knowledge Commons</h1>
-
+        <h1>A Request to Add a Login to Your Account</h1>
         <p>Hello,</p>
-
-        <p>We have received an access request for your account. If this was not you, please ignore this email and do <strong>NOT</strong> click the link below.</p>
-
+        <p>Somebody has asked to add a new way of signing in to the Knowledge Commons account <strong>{{ username }}</strong>, which uses this email address.</p>
         <div class="highlight-box">
-            <strong>To allow access to your Knowledge Commons account with the new login method:</strong> Please <a href="https://{{ request.get_host }}{% url "activate" uuid %}">verify and associate your account</a>.
+            <strong>The login they asked to add:</strong> {{ login.idp_name|default:"a login provider" }}{% if login.name or login.email %} — {{ login.name }}{% if login.email %} ({{ login.email }}){% endif %}{% endif %}
         </div>
-
-        <p class="confirm-note">For your security, you will be asked to confirm on the next page before the new login method is associated.</p>
-
-        <p>Thank you for being part of our growing community. Together, we're building something remarkable.</p>
-
+        <p>If you confirm, that login will be able to sign in to <strong>{{ username }}</strong> with full access to it.</p>
+        <p><strong>If this was not you, do NOT click the link below.</strong> Nothing will change, and the request will expire.</p>
+        <div class="highlight-box">
+            <strong>If this was you:</strong> <a href="https://{{ request.get_host }}{% url "activate" uuid %}">confirm that this login may sign in to your account</a>.
+        </div>
+        <p class="confirm-note">For your security, the link only works in a browser that is signed in with the login shown above, and you will be asked to confirm on the next page.</p>
         <p>Best regards,<br/>
             The Knowledge Commons Team</p>
     </div>

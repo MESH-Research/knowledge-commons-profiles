@@ -208,22 +208,19 @@
 
     <!-- Main Content -->
     <div class="content">
-        <h1>Verify Your Email Address</h1>
-
+        <h1>Activate Your Knowledge Commons Account</h1>
         <p>Hello {{ username }},</p>
-
-        <p>Thank you for registering with Knowledge Commons! To complete your registration and activate your account, please verify your email address by clicking the link below.</p>
-
+        <p>A Knowledge Commons account named <strong>{{ username }}</strong> has been registered with this email address.</p>
         <div class="highlight-box">
-            <strong>To verify your email and activate your account:</strong> Please <a href="https://{{ request.get_host }}{% url "activate" uuid %}">click here to verify your email</a>.
+            <strong>The login it was registered with:</strong> {{ login.idp_name|default:"a login provider" }}{% if login.name or login.email %} — {{ login.name }}{% if login.email %} ({{ login.email }}){% endif %}{% endif %}
         </div>
-
-        <p class="confirm-note">For your security, you will be asked to confirm on the next page before your account is activated.</p>
-
-        <p>If you did not create an account with Knowledge Commons, you can safely ignore this email.</p>
-
+        <p>Activating the account lets that login sign in to it.</p>
+        <div class="highlight-box">
+            <strong>If you registered this account:</strong> <a href="https://{{ request.get_host }}{% url "activate" uuid %}">activate it now</a>.
+        </div>
+        <p class="confirm-note">For your security, the link only works in a browser that is signed in with the login shown above, and you will be asked to confirm on the next page.</p>
+        <p><strong>If you did not register, do NOT click the link.</strong> The account will not be activated.</p>
         <p>Welcome to our community! We look forward to having you.</p>
-
         <p>Best regards,<br/>
             The Knowledge Commons Team</p>
     </div>

@@ -1,34 +1,75 @@
 {% extends "base.html" %}
 
 {% block title %}
-  Confirm Your Email
+  {% if flow == "new_email" %}
+    Add an Email Address
+  {% elif flow == "registration" %}
+    Activate Your Account
+  {% else %}
+    Add a Login to Your Account
+  {% endif %}
 {% endblock title %}
 {% block content %}
   <div class="container" id="main_container">
     <div class="row">
       <div class="col-12">
-        <h1 class="h1-associate">Confirm Your Email</h1>
-        <h3 class="h3-associate">
-          {% if flow == "new_email" %}
-            One more step to add this email address to your Knowledge Commons account.
-          {% else %}
-            One more step to activate your Knowledge Commons account.
-          {% endif %}
-        </h3>
+        {% if flow == "new_email" %}
+          <h1 class="h1-associate">Add an Email Address</h1>
+          <h3 class="h3-associate">
+            Confirming will add <strong>{{ new_address }}</strong> to the Knowledge Commons account <strong>{{ account }}</strong>.
+          </h3>
+        {% elif flow == "registration" %}
+          <h1 class="h1-associate">Activate Your Account</h1>
+          <h3 class="h3-associate">
+            Confirming will activate the new Knowledge Commons account <strong>{{ account }}</strong>, which you will sign in to with the login below.
+          </h3>
+        {% else %}
+          <h1 class="h1-associate">Add a Login to Your Account</h1>
+          <h3 class="h3-associate">
+            Confirming will let the login below sign in to the existing Knowledge Commons account <strong>{{ account }}</strong>, with full access to it.
+          </h3>
+        {% endif %}
         <div>
           <div class="associate-steps">
+            {% if flow != "new_email" %}
+              <div class="associate-step">
+                <strong>The login:</strong>
+                {{ login.idp_name|default:"your login provider" }}
+                {% if login.name or login.email %}
+                  — {{ login.name }}
+                  {% if login.email %}({{ login.email }}){% endif %}
+                {% endif %}
+                <br />
+                This is the login you are signed in with in this browser.
+              </div>
+            {% endif %}
             <div class="associate-step">
-              For your security, please click the button below to confirm that
-              you opened this link yourself.
+              {% if flow == "new_email" %}
+                Anybody who can read mail at that address will be able to ask to connect their own login to this account.
+                Only continue if the address is yours.
+              {% elif flow == "registration" %}
+                Only continue if you registered this account yourself.
+              {% else %}
+                Only continue if <strong>{{ account }}</strong> is your account and this login is yours.
+              {% endif %}
               <div>
                 <form class="form-associate" action="{{ action_url }}" method="post">
                   {% csrf_token %}
-                  <input type="submit" value="Confirm my email" />
+                  {% if flow == "new_email" %}
+                    <input type="submit" value="Add this email address" />
+                  {% elif flow == "registration" %}
+                    <input type="submit" value="Activate my account" />
+                  {% else %}
+                    <input type="submit" value="Allow this login" />
+                  {% endif %}
                 </form>
               </div>
             </div>
           </div>
-          <p class="p-associate">If you have any trouble, please email <a class="a-associate" href="mailto:hello@hcommons.org">hello@hcommons.org</a>.</p>
+          <p class="p-associate">
+            If you did not ask for this, close this page and nothing will change.
+            If you have any trouble, please email <a class="a-associate" href="mailto:hello@hcommons.org">hello@hcommons.org</a>.
+          </p>
         </div>
       </div>
     </div>

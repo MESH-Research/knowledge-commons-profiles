@@ -208,19 +208,21 @@
 
     <!-- Main Content -->
     <div class="content">
-        <h1>Hello from Knowledge Commons</h1>
+        <h1>A Request to Add This Email Address</h1>
 
         <p>Hello,</p>
 
-        <p>We have received a request to add a new email "{{ email }}" to your account. If this was not you, please ignore this email and do <strong>NOT</strong> click the link below.</p>
+        <p>The Knowledge Commons account <strong>{{ username }}</strong> has asked to add this address, "{{ email }}", as one of its email addresses.</p>
+
+        <p>If you confirm, whoever can read mail at this address will be able to ask to connect their own login to <strong>{{ username }}</strong>.</p>
+
+        <p><strong>If this was not you, do NOT click the link below.</strong> Nothing will change.</p>
 
         <div class="highlight-box">
-            <strong>To add "{{ email }}" to your Knowledge Commons account:</strong> Please <a href="{{ request.scheme }}://{{ request.get_host }}{% url "new_email" uuid %}">verify and associate this address</a>.
+            <strong>If this was you:</strong> <a href="{{ request.scheme }}://{{ request.get_host }}{% url "new_email" uuid %}">add "{{ email }}" to the account {{ username }}</a>.
         </div>
 
-        <p class="confirm-note">For your security, you will be asked to confirm on the next page before this address is added.</p>
-
-        <p>Thank you for being part of our growing community. Together, we're building something remarkable.</p>
+        <p class="confirm-note">For your security, the link only works while you are signed in to that account, and you will be asked to confirm on the next page.</p>
 
         <p>Best regards,<br/>
             The Knowledge Commons Team</p>

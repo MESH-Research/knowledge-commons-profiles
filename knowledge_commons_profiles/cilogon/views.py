@@ -1024,8 +1024,10 @@ def new_email_verified(request, secret_key):
             request,
             "cilogon/verification_confirm.html",
             {
-                "flow": "new_email",
+                "flow": verify.flow,
                 "action_url": reverse("new_email", args=[secret_key]),
+                "account": verify.profile.username,
+                "new_address": verify.sub,
             },
         )
 
@@ -1191,6 +1193,7 @@ def register(request):
             cilogon_sub=context["cilogon_sub"],
             request=request,
             idp_name=userinfo.get("idp_name", ""),
+            userinfo=userinfo,
         )
 
         # Redirect to confirmation page (tell user to check their email)
@@ -1470,6 +1473,28 @@ def association(request):
     return render(request, "cilogon/association.html", context)
 
 
+def describe_login(userinfo: dict | None) -> dict:
+    """
+    What the login provider says about whoever is signed in, for showing to
+    the person asked to approve that login: where it is from, and the name
+    and email address the provider gives for it.
+    """
+    userinfo = userinfo or {}
+    name = userinfo.get("name") or " ".join(
+        part
+        for part in (
+            userinfo.get("given_name"),
+            userinfo.get("family_name"),
+        )
+        if part
+    )
+    return {
+        "idp_name": userinfo.get("idp_name") or "",
+        "name": name or "",
+        "email": userinfo.get("email") or "",
+    }
+
+
 def send_new_email_verify(email, profile, request):
     uuid = uuid4().hex
 
@@ -1490,8 +1515,11 @@ def send_new_email_verify(email, profile, request):
         context_data={
             "uuid": uuid,
             "request": request,
+            "username": profile.username if profile else "",
         },
         template_file="mail/add_new_email.html",
+        subject="Confirm a new email address for your Knowledge Commons "
+        "account",
     )
 
     # delete any expired existing EmailVerification entries
@@ -1499,7 +1527,7 @@ def send_new_email_verify(email, profile, request):
 
 
 def send_registration_verification_email(
-    email, profile, cilogon_sub, request, idp_name=""
+    email, profile, cilogon_sub, request, idp_name="", userinfo=None
 ):
     """
     Send a verification email for new user registration.
@@ -1530,8 +1558,10 @@ def send_registration_verification_email(
             "uuid": uuid,
             "request": request,
             "username": profile.username,
+            "login": describe_login({"idp_name": idp_name, **(userinfo or {})}),
         },
         template_file="mail/verify_registration.html",
+        subject="Activate your Knowledge Commons account",
     )
 
     # delete any expired existing EmailVerification entries
@@ -1559,8 +1589,11 @@ def associate_with_existing_profile(email, profile, request, userinfo):
         context_data={
             "uuid": uuid,
             "request": request,
+            "username": profile.username,
+            "login": describe_login(userinfo),
         },
         template_file="mail/associate.html",
+        subject="Confirm a new login for your Knowledge Commons account",
     )
 
     # delete any expired existing EmailVerification entries
@@ -1807,8 +1840,16 @@ def activate(request, secret_key: str):
             request,
             "cilogon/verification_confirm.html",
             {
-                "flow": "activate",
+                # says exactly what confirming will do, and to which account
+                "flow": verify.flow,
                 "action_url": reverse("activate", args=[secret_key]),
+                "account": verify.profile.username if verify.profile else "",
+                "login": describe_login(
+                    {
+                        "idp_name": verify.idp_name,
+                        **request.session.get("oidc_userinfo", {}),
+                    }
+                ),
             },
         )
 
