@@ -1409,8 +1409,12 @@ def association(request):
 
             # if we have a profile, generate a UUID4
             if profile:
+                # Send to the address the account holds, never to what was
+                # typed. The lookup above ignores case, and the database's
+                # idea of that can match look-alike letters, which would
+                # otherwise put the link in a stranger's inbox.
                 associate_with_existing_profile(
-                    email, profile, request, userinfo
+                    profile.email, profile, request, userinfo
                 )
                 # render to the confirm page
                 return redirect(reverse("confirm"))
@@ -1419,6 +1423,7 @@ def association(request):
 
             # if we have a profile, generate a UUID4
             if profile:
+                # an exact match, so the typed address is the stored one
                 associate_with_existing_profile(
                     email, profile, request, userinfo
                 )
