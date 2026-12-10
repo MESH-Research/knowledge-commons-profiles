@@ -232,6 +232,15 @@ class AdminListTests(AdminTestBase):
         self.assertContains(response, "sam@elsewhere.example")
         self.assertContains(response, "Sam Stranger")
 
+    def test_a_matching_address_is_not_shown_as_a_pass(self):
+        # A login can be set up to claim any address, so a match must never
+        # look like a green light. Only a mismatch tells the admin anything.
+        self.ask_to_link(self.owner_userinfo())
+
+        response = self.client.get(self.url)
+
+        self.assertNotContains(response, 'alt="True"')
+
     def test_lists_rows_that_have_no_note(self):
         self.pending()
 

@@ -231,7 +231,7 @@ Anybody signed in at CILogon with an unlinked login can ask to link it to an acc
 
 #### Verifying by hand
 
-When a verification email never arrives, an admin can complete the request from **Email verifications** in the admin. This bypasses the browser check above, so the admin is shown what they need to judge the request: who the login provider says asked (`cilogon.requesters`, stored in `VerificationRequester`), whether that address is one the account already holds, and the addresses and logins the account already has. A login whose address is not on the account is flagged. Only act on a request that reached you from an address already on the account.
+When a verification email never arrives, an admin can complete the request from **Email verifications** in the admin. This bypasses the browser check above, so the admin is shown what they need to judge the request: who the login provider says asked (`cilogon.requesters`, stored in `VerificationRequester`), whether that address is one the account already holds, and the addresses and logins the account already has. A login whose address is not on the account is flagged. A matching address is not a reason to approve: it is the provider's unverified word, and a login can be set up to claim any address. Only act on a request that reached you from an address already on the account.
 
 `VerificationRequester` is an optional note in its own table. Everything works before its migration has been applied; the admin simply shows "not recorded".
 

@@ -96,8 +96,9 @@
               {{ verification.requester.email|default:"(no address given)" }}
               <br />
               {% if verification.requester_matches %}
-                That address is on this account. This supports the request
-                but does not prove it.
+                That address is on this account, but it is only the
+                provider's word and a login can be set up to claim any
+                address. It is not a reason to approve.
               {% elif verification.requester_matches is False %}
                 <strong>That address is not on this account.</strong>
               {% else %}

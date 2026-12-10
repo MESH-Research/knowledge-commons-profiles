@@ -108,8 +108,10 @@ def provider_email_is_on_account(
     Whether the address the login provider gives for the requester is one
     the account already holds. None when there is nothing to compare.
 
-    A match supports a request but does not prove it; no match means the
-    login looks like somebody else's.
+    Only "no" is informative: the login looks like somebody else's. A
+    match must never be treated as grounds to approve, because the address
+    is the provider's unverified word and some providers let people claim
+    any address they like.
     """
     if requester is None or profile is None or not requester.email:
         return None

@@ -107,11 +107,17 @@ class EmailVerificationAdmin(admin.ModelAdmin):
             return "(not recorded)"
         return f"{requester.name} <{requester.email}>".strip()
 
-    @admin.display(
-        description="That address is on the account", boolean=True
-    )
+    @admin.display(description="Is that address on the account?")
     def address_is_on_account(self, obj):
-        return provider_email_is_on_account(requester_of(obj), obj.profile)
+        # Deliberately words, not a tick. A login can be set up to claim
+        # any address, so a match is no reason to approve; only a mismatch
+        # tells the admin anything.
+        matches = provider_email_is_on_account(requester_of(obj), obj.profile)
+        if matches is None:
+            return "(nothing to compare)"
+        if matches:
+            return "Yes, but unverified"
+        return "NO: looks like somebody else's login"
 
     def _describe_for_approval(self, verification: EmailVerification):
         """
