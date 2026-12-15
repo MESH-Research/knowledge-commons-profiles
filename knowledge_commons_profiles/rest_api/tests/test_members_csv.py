@@ -276,6 +276,21 @@ class WhatIsShownTests(MembersCsvTestBase):
 
         self.assertEqual(self.rows()["awkward"]["name"], name)
 
+    def test_every_cell_is_wrapped_in_quotes(self):
+        # including the column names, empty cells and plain words: a
+        # reader never has to guess where a value starts and ends
+        Profile.objects.create(username="blank", name="")
+        self.make("awkward", name='Dr "Quote", Comma\nand a second line')
+
+        for token in (None, TEST_TOKEN):
+            with self.subTest(token=bool(token)):
+                body = self.body(self.get(token=token))
+
+                rows = list(csv.reader(io.StringIO(body, newline="")))
+                quoted = io.StringIO(newline="")
+                csv.writer(quoted, quoting=csv.QUOTE_ALL).writerows(rows)
+                self.assertEqual(body, quoted.getvalue())
+
     def test_a_value_that_a_spreadsheet_would_run_is_disarmed(self):
         # names are typed in by members, and this file is opened in Excel
         for start in ("=", "+", "-", "@"):

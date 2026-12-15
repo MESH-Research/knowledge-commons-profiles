@@ -143,7 +143,11 @@ class _Line:
 def csv_lines(profiles, request, *, full_access: bool) -> Iterator[str]:
     """The download, a line at a time: column names, then a row a member."""
     columns = PUBLIC_COLUMNS + (SENSITIVE_COLUMNS if full_access else [])
-    writer = csv.DictWriter(_Line(), fieldnames=columns)
+    # every cell quoted, column names and empty cells included, so that a
+    # reader never has to work out where a value starts and ends
+    writer = csv.DictWriter(
+        _Line(), fieldnames=columns, quoting=csv.QUOTE_ALL
+    )
 
     yield writer.writerow(dict(zip(columns, columns, strict=True)))
     for batch in _batches(profiles):
