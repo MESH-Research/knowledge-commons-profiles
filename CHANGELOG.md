@@ -1,3 +1,20 @@
+## 4.76.0 (2026-12-15)
+
+### Feat
+
+- **api**: quote every cell of the members CSV
+- **api**: offer the members list as a CSV download
+- **admin**: show who asked before a verification is approved by hand
+- **cilogon**: say what is being approved in verification emails and pages
+- **cilogon**: only let the browser that asked confirm an activation link
+
+### Fix
+
+- **admin**: do not present a matching address as a reason to approve
+- **cilogon**: stop a login's name carrying a message into security emails
+- **cilogon**: send login-link emails to the address the account holds
+- **cilogon**: make each emailed link do only what it was issued for
+
 ## 4.75.1 (2026-12-10)
 
 ### Fix
