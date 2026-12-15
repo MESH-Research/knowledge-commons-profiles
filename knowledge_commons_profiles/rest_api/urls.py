@@ -20,6 +20,7 @@ from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
 from rest_framework import permissions
 
+from knowledge_commons_profiles.rest_api.members_csv import ProfileCsvView
 from knowledge_commons_profiles.rest_api.views import GroupDetailView
 from knowledge_commons_profiles.rest_api.views import LogoutView
 from knowledge_commons_profiles.rest_api.views import ProfileDetailView
@@ -74,6 +75,11 @@ urlpatterns = [
         r"api/v1/tokens/",
         TokenPutView.as_view(),
         name="tokens_put_view",
+    ),
+    path(
+        r"api/v1/members.csv",
+        ProfileCsvView.as_view(),
+        name="profiles_csv_view",
     ),
     path(
         r"api/v1/members/",
