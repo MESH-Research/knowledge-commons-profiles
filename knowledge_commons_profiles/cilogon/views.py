@@ -14,7 +14,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import as_completed
 from enum import IntEnum
-from importlib import import_module
 from typing import TYPE_CHECKING
 from typing import Any
 from urllib.parse import quote as urlquote
@@ -31,7 +30,6 @@ from django.contrib.auth import login
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.contrib.sessions.models import Session as DjangoSession
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
@@ -73,6 +71,8 @@ from knowledge_commons_profiles.cilogon.oauth import should_prompt_login
 from knowledge_commons_profiles.cilogon.oauth import store_session_variables
 from knowledge_commons_profiles.cilogon.oauth import sync_email_to_wordpress
 from knowledge_commons_profiles.cilogon.oauth import validate_return_to
+from knowledge_commons_profiles.cilogon.requesters import forget_requesters
+from knowledge_commons_profiles.cilogon.requesters import record_requester
 from knowledge_commons_profiles.cilogon.reserved_usernames import (
     get_reserved_patterns,
 )
@@ -81,6 +81,9 @@ from knowledge_commons_profiles.cilogon.reserved_usernames import (
 )
 from knowledge_commons_profiles.cilogon.timing import TimingCollector
 from knowledge_commons_profiles.cilogon.timing import apply_header
+from knowledge_commons_profiles.cilogon.user_sessions import (
+    delete_sessions_for_user,
+)
 from knowledge_commons_profiles.common.middleware import maintenance_block
 from knowledge_commons_profiles.common.profiles_email import normalize_email
 from knowledge_commons_profiles.common.profiles_email import (
@@ -111,6 +114,10 @@ logger = logging.getLogger(__name__)
 
 # Maximum length for full name field
 MAX_FULL_NAME_LENGTH = 100
+
+
+# Session key under which an activation link waits while its holder signs in.
+PENDING_ACTIVATION_KEY = "pending_activation"
 
 
 class RedirectBehaviour(IntEnum):
@@ -204,6 +211,15 @@ def cilogon_login(request):
     app_logout(request, redirect_behaviour=RedirectBehaviour.NO_REDIRECT)
     request.session.flush()
 
+    # An activation link was opened in a browser that had not signed in
+    # with the login it is for. Remember it, to return there afterwards.
+    activation = request.GET.get("activation", "")
+    if (
+        activation
+        and EmailVerification.objects.filter(secret_uuid=activation).exists()
+    ):
+        request.session[PENDING_ACTIVATION_KEY] = activation
+
     # Store broker return_to in session before CILogon redirect
     if return_to and validate_return_to(return_to):
         request.session["broker_return_to"] = return_to
@@ -265,6 +281,9 @@ def callback(request):
 
     userinfo = store_session_variables(request, token)
 
+    # an activation link that was waiting for this sign-in (see activate)
+    pending_activation = request.session.pop(PENDING_ACTIVATION_KEY, None)
+
     # our linking logic:
     # see whether we have a sub object
     sub_association: SubAssociation = (
@@ -316,6 +335,11 @@ def callback(request):
 
         # return to the profile page
         return redirect(reverse("my_profile"))
+
+    if pending_activation:
+        # back to the link, which decides for itself whether this login is
+        # the one it was issued for
+        return redirect(reverse("activate", args=[pending_activation]))
 
     # no, no user. Redirect to the profile association page
     return redirect(reverse("associate"))
@@ -514,8 +538,6 @@ def silent_login(request):
 
 # ruff: noqa: PLR0913
 # ruff: noqa: C901
-# ruff: noqa: PLR0912
-# ruff: noqa: PLR0915
 def app_logout(
     request,
     redirect_behaviour: RedirectBehaviour = RedirectBehaviour.REDIRECT,
@@ -642,24 +664,9 @@ def app_logout(
         )
         logger.info(msg)
 
-        to_delete: list[DjangoSession] = []
-        session_store = import_module(settings.SESSION_ENGINE).SessionStore
-
-        for session in DjangoSession.objects.all():
-            decoded = session.get_decoded()
-            if decoded.get("_auth_user_id") == str(user.pk):
-                logger.info("Killing a session for %s", user_name)
-
-                # this kills sessions in REDIS
-                session_store(session.session_key).delete()
-
-                # and this kills sessions in the DjangoSession table
-                # which could be in the DB or in the Cache
-                # depending on what SessionStore is set
-                to_delete.append(session)
-
-        for session in to_delete:
-            session.delete()
+        # ends the sessions in the cache as well as the session table
+        ended = delete_sessions_for_user(user)
+        logger.info("Killed %s session(s) for %s", ended, user_name)
 
     logout(request)
 
@@ -982,24 +989,52 @@ def new_email_verified(request, secret_key):
             status=410,
         )
 
+    if verify.flow != EmailVerification.Flow.NEW_EMAIL:
+        # an activation link: it does something else entirely, and is left
+        # untouched for its proper use
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email"},
+            status=410,
+        )
+
+    if (
+        verify.profile is None
+        or verify.profile.username != request.user.username
+    ):
+        # Whoever receives the email must also be signed in to the account
+        # that asked for the address. Without this, anybody sent the link
+        # by mistake could attach their address to somebody else's account.
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email", "wrong_account": True},
+            status=403,
+        )
+
+    if verify.is_expired():
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email", "expired": True},
+            status=410,
+        )
+
     if request.method in ("GET", "HEAD"):
         return render(
             request,
             "cilogon/verification_confirm.html",
             {
-                "flow": "new_email",
+                "flow": verify.flow,
                 "action_url": reverse("new_email", args=[secret_key]),
+                "account": verify.profile.username,
+                "new_address": verify.sub,
             },
         )
 
     # POST: consume token and append email
-    new_secondary = normalize_email(verify.sub) or ""
-    if new_secondary and new_secondary not in verify.profile.emails:
-        verify.profile.emails.append(new_secondary)
-        verify.profile.emails = sorted(verify.profile.emails)
-        verify.profile.save()
-
-    verify.delete()
+    complete_new_email(verify)
 
     return redirect(reverse("manage_login", args=[request.user.username]))
 
@@ -1160,6 +1195,7 @@ def register(request):
             cilogon_sub=context["cilogon_sub"],
             request=request,
             idp_name=userinfo.get("idp_name", ""),
+            userinfo=userinfo,
         )
 
         # Redirect to confirmation page (tell user to check their email)
@@ -1399,8 +1435,12 @@ def association(request):
 
             # if we have a profile, generate a UUID4
             if profile:
+                # Send to the address the account holds, never to what was
+                # typed. The lookup above ignores case, and the database's
+                # idea of that can match look-alike letters, which would
+                # otherwise put the link in a stranger's inbox.
                 associate_with_existing_profile(
-                    email, profile, request, userinfo
+                    profile.email, profile, request, userinfo
                 )
                 # render to the confirm page
                 return redirect(reverse("confirm"))
@@ -1409,6 +1449,7 @@ def association(request):
 
             # if we have a profile, generate a UUID4
             if profile:
+                # an exact match, so the typed address is the stored one
                 associate_with_existing_profile(
                     email, profile, request, userinfo
                 )
@@ -1434,6 +1475,67 @@ def association(request):
     return render(request, "cilogon/association.html", context)
 
 
+# The longest name, or name of a provider, shown to somebody who is deciding
+# whether to approve a login.
+CLAIM_LIMIT = 100
+
+# Anything in a name that an email program or a reader would take for a link.
+_LOOKS_LIKE_A_LINK = re.compile(
+    r"://|www\.|[a-z0-9-]\.[a-z]{2,}", re.IGNORECASE
+)
+
+
+def _clean_claim(value, limit: int = CLAIM_LIMIT) -> str:
+    """
+    One line of plain text, of limited length, from something a login
+    provider said. Anything that is not text becomes nothing.
+    """
+    if not isinstance(value, str):
+        return ""
+
+    printable = "".join(ch if ch.isprintable() else " " for ch in value)
+    return " ".join(printable.split())[:limit].strip()
+
+
+def describe_login(userinfo: dict | None) -> dict:
+    """
+    What the login provider says about whoever is signed in, for showing to
+    the person asked to approve that login: where it is from, and the name
+    and email address the provider gives for it.
+
+    None of it can be trusted. Many providers let people set their name to
+    anything, and it is shown to somebody making a security decision, so it
+    is cut down to something that cannot carry a message: one short line,
+    no links, and an address only if it is one.
+    """
+    userinfo = userinfo or {}
+
+    name = _clean_claim(userinfo.get("name")) or _clean_claim(
+        " ".join(
+            part
+            for part in (
+                _clean_claim(userinfo.get("given_name")),
+                _clean_claim(userinfo.get("family_name")),
+            )
+            if part
+        )
+    )
+    if _LOOKS_LIKE_A_LINK.search(name):
+        name = ""
+
+    email = _clean_claim(userinfo.get("email"), limit=254)
+    try:
+        validate_email(email)
+    except DjangoValidationError:
+        email = ""
+
+    return {
+        "idp_name": _clean_claim(userinfo.get("idp_name")),
+        "name": name,
+        "email": email,
+    }
+
+
 def send_new_email_verify(email, profile, request):
     uuid = uuid4().hex
 
@@ -1442,6 +1544,7 @@ def send_new_email_verify(email, profile, request):
         secret_uuid=uuid,
         profile=profile,
         sub=email,
+        flow=EmailVerification.Flow.NEW_EMAIL,
     )
 
     # replace the email for testing purposes
@@ -1453,8 +1556,11 @@ def send_new_email_verify(email, profile, request):
         context_data={
             "uuid": uuid,
             "request": request,
+            "username": profile.username if profile else "",
         },
         template_file="mail/add_new_email.html",
+        subject="Confirm a new email address for your Knowledge Commons "
+        "account",
     )
 
     # delete any expired existing EmailVerification entries
@@ -1462,7 +1568,7 @@ def send_new_email_verify(email, profile, request):
 
 
 def send_registration_verification_email(
-    email, profile, cilogon_sub, request, idp_name=""
+    email, profile, cilogon_sub, request, idp_name="", userinfo=None
 ):
     """
     Send a verification email for new user registration.
@@ -1474,13 +1580,19 @@ def send_registration_verification_email(
 
     uuid = uuid4().hex
 
+    login = describe_login({"idp_name": idp_name, **(userinfo or {})})
+
     # create a new EmailVerification entry
-    _ = EmailVerification.objects.create(
+    verification = EmailVerification.objects.create(
         secret_uuid=uuid,
         profile=profile,
         sub=cilogon_sub,
         idp_name=idp_name,
+        flow=EmailVerification.Flow.REGISTRATION,
     )
+
+    # for an admin who is later asked to verify this by hand
+    record_requester(verification, login)
 
     # replace the email for testing purposes
     email = sanitize_email_for_dev(email)
@@ -1492,8 +1604,10 @@ def send_registration_verification_email(
             "uuid": uuid,
             "request": request,
             "username": profile.username,
+            "login": login,
         },
         template_file="mail/verify_registration.html",
+        subject="Activate your Knowledge Commons account",
     )
 
     # delete any expired existing EmailVerification entries
@@ -1503,13 +1617,19 @@ def send_registration_verification_email(
 def associate_with_existing_profile(email, profile, request, userinfo):
     uuid = uuid4().hex
 
+    login = describe_login(userinfo)
+
     # create a new EmailVerification entry
-    _ = EmailVerification.objects.create(
+    verification = EmailVerification.objects.create(
         secret_uuid=uuid,
         profile=profile,
         sub=userinfo.get("sub", ""),
         idp_name=userinfo.get("idp_name", ""),
+        flow=EmailVerification.Flow.LOGIN_LINK,
     )
+
+    # for an admin who is later asked to verify this by hand
+    record_requester(verification, login)
 
     # replace the email for testing purposes
     email = sanitize_email_for_dev(email)
@@ -1520,12 +1640,180 @@ def associate_with_existing_profile(email, profile, request, userinfo):
         context_data={
             "uuid": uuid,
             "request": request,
+            "username": profile.username,
+            "login": login,
         },
         template_file="mail/associate.html",
+        subject="Confirm a new login for your Knowledge Commons account",
     )
 
     # delete any expired existing EmailVerification entries
     EmailVerification.garbage_collect()
+
+
+def _asked_from_this_browser(request, verify: EmailVerification) -> bool:
+    """
+    Whether this browser is signed in at CILogon with the very login that a
+    pending verification would link.
+
+    Anybody can ask to link their login to an account by typing in its
+    email address, and the link then goes to the account's owner. Holding
+    the link is therefore not enough to confirm it: the owner could be
+    talked into approving a stranger's login, and whoever else reads the
+    mailbox could use it to get in. Only the browser that proved, at
+    CILogon, that it controls the login may confirm.
+    """
+    userinfo = request.session.get("oidc_userinfo") or {}
+    sub = userinfo.get("sub")
+    return isinstance(sub, str) and bool(sub.strip()) and sub == verify.sub
+
+
+class LoginLinkedElsewhereError(Exception):
+    """
+    The login a pending verification would link is already linked to a
+    different account.
+    """
+
+
+def _is_linked_to(sub: str, profile: Profile | None) -> bool:
+    """
+    Whether this login is linked to exactly this account.
+
+    Accounts are compared by primary key and nothing else: two accounts
+    with the same name or email address are still different accounts.
+    """
+    if profile is None or profile.pk is None:
+        return False
+
+    return SubAssociation.objects.filter(
+        sub=sub, profile__isnull=False, profile_id=profile.pk
+    ).exists()
+
+
+def _spend(verify: EmailVerification) -> None:
+    """
+    Remove a completed verification, along with any other pending requests
+    to link the same login to the same account: they have nothing left to
+    do.
+    """
+    spares = EmailVerification.objects.filter(
+        sub=verify.sub,
+        profile=verify.profile,
+        flow__in=[
+            EmailVerification.Flow.REGISTRATION,
+            EmailVerification.Flow.LOGIN_LINK,
+        ],
+    )
+    finished = {verify.pk, *spares.values_list("pk", flat=True)}
+
+    verify.delete()
+    spares.delete()
+
+    # and the notes of who asked for them
+    forget_requesters(finished)
+
+
+def complete_activation(verify: EmailVerification) -> Profile:
+    """
+    Do what clicking an activation link does, short of logging anybody in.
+
+    Handles two flows:
+    1. New user registration verification (first SubAssociation for profile)
+    2. Existing user adding a new login method (additional SubAssociation)
+
+    Shared by the emailed link and by the admin, which verifies people by
+    hand when the email never reaches them.
+    """
+    profile = verify.profile
+    sub = verify.sub
+    idp_name = verify.idp_name
+
+    # Check if this is a new registration (no existing SubAssociations)
+    is_new_registration = not SubAssociation.objects.filter(
+        profile=profile
+    ).exists()
+
+    # create a sub association
+    try:
+        # in its own savepoint, so that a refusal by the database does not
+        # also undo the rest of the request
+        with transaction.atomic():
+            SubAssociation.objects.create(
+                sub=sub,
+                profile=profile,
+                idp_name=idp_name,
+            )
+    except IntegrityError:
+        # The login is already linked: a second emailed link, or the same
+        # one confirmed twice. That is only "already done" if it is linked
+        # to this very account.
+        if not _is_linked_to(sub, profile):
+            if SubAssociation.objects.filter(sub=sub).exists():
+                logger.warning(
+                    "Refused verification %s: its login is already linked "
+                    "to a different account",
+                    verify.pk,
+                )
+                raise LoginLinkedElsewhereError from None
+            # not about who the login belongs to after all
+            raise
+
+        _spend(verify)
+        return profile
+
+    # delete the verification as it's no longer needed, along with any
+    # spare ones asking for the same thing
+    _spend(verify)
+
+    # send a message to the webhooks
+    send_association_message(sub=sub, kc_id=profile.username)
+
+    # For new registrations, run the post-registration tasks
+    if is_new_registration:
+        # Note that we do NOT send an API call to update the email in WordPress
+        # because the account in WordPress is only created when the user logs
+        # in there
+        """
+        sync_email_to_wordpress(
+            username=profile.username, email=profile.email
+        )
+        """
+
+        # Add the user to Mailchimp
+        hcommons_add_new_user_to_mailchimp(profile.username)
+
+        # Send webhooks to other services
+        ExternalSync.sync(profile=profile, send_webhook=True)
+
+    return profile
+
+
+def complete_new_email(verify: EmailVerification) -> Profile:
+    """
+    Do what clicking an "add this email" link does: consume the token and
+    add the address to the profile's secondary emails.
+    """
+    profile = verify.profile
+
+    new_secondary = normalize_email(verify.sub) or ""
+    if new_secondary and new_secondary not in profile.emails:
+        profile.emails.append(new_secondary)
+        profile.emails = sorted(profile.emails)
+        profile.save()
+
+    verify.delete()
+
+    return profile
+
+
+def complete_verification(verify: EmailVerification) -> Profile:
+    """
+    Complete a pending verification, whichever kind it is.
+    """
+    if verify.flow == EmailVerification.Flow.NEW_EMAIL:
+        return complete_new_email(verify)
+
+    return complete_activation(verify)
 
 
 def user_updated(request):
@@ -1573,6 +1861,16 @@ def activate(request, secret_key: str):
             status=410,
         )
 
+    if verify.flow == EmailVerification.Flow.NEW_EMAIL:
+        # An "add this email" link proves only that somebody can read mail
+        # at an address. It must never link a login or sign anybody in.
+        return render(
+            request,
+            "cilogon/verification_invalid.html",
+            {"flow": "new_email"},
+            status=410,
+        )
+
     if verify.is_expired():
         return render(
             request,
@@ -1581,55 +1879,45 @@ def activate(request, secret_key: str):
             status=410,
         )
 
+    if not _asked_from_this_browser(request, verify):
+        # Nothing is confirmed, consumed or revealed. Offer the way through
+        # for the person who did ask but opened the link somewhere else.
+        return render(
+            request,
+            "cilogon/verification_sign_in.html",
+            {
+                "idp_name": verify.idp_name,
+                "login_url": f"{reverse('login')}?activation={secret_key}",
+            },
+            status=403,
+        )
+
     if request.method in ("GET", "HEAD"):
         return render(
             request,
             "cilogon/verification_confirm.html",
             {
-                "flow": "activate",
+                # says exactly what confirming will do, and to which account
+                "flow": verify.flow,
                 "action_url": reverse("activate", args=[secret_key]),
+                "account": verify.profile.username if verify.profile else "",
+                "login": describe_login(
+                    {
+                        "idp_name": verify.idp_name,
+                        **request.session.get("oidc_userinfo", {}),
+                    }
+                ),
             },
         )
 
     # POST: consume the token and run side effects
-    profile = verify.profile
-    sub = verify.sub
-    idp_name = verify.idp_name
-
-    # Check if this is a new registration (no existing SubAssociations)
-    is_new_registration = not SubAssociation.objects.filter(
-        profile=profile
-    ).exists()
-
-    # create a sub association
-    SubAssociation.objects.create(
-        sub=sub,
-        profile=profile,
-        idp_name=idp_name,
-    )
-
-    # delete the verification as it's no longer needed
-    verify.delete()
-
-    # send a message to the webhooks
-    send_association_message(sub=sub, kc_id=profile.username)
-
-    # For new registrations, run the post-registration tasks
-    if is_new_registration:
-        # Note that we do NOT send an API call to update the email in WordPress
-        # because the account in WordPress is only created when the user logs
-        # in there
-        """
-        sync_email_to_wordpress(
-            username=profile.username, email=profile.email
+    try:
+        profile = complete_activation(verify)
+    except LoginLinkedElsewhereError:
+        # nobody is logged in: the login belongs to a different account
+        return render(
+            request, "cilogon/verification_conflict.html", status=409
         )
-        """
-
-        # Add the user to Mailchimp
-        hcommons_add_new_user_to_mailchimp(profile.username)
-
-        # Send webhooks to other services
-        ExternalSync.sync(profile=profile, send_webhook=True)
 
     # Log the user in so they don't have to go through OAuth again
     try:

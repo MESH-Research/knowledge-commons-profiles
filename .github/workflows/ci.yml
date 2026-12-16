@@ -174,11 +174,17 @@ jobs:
 
       - name: Extract project version
         id: project_version
+        env:
+          GIT_SHA: ${{ steps.bump_commit.outputs.sha }}
         run: |
           VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
           echo "version=v${VERSION}" >> $GITHUB_OUTPUT
           echo "build=v${VERSION}-${SHORT_SHA}" >> $GITHUB_OUTPUT
+          # The name the running app tags its Sentry events with. Asked of
+          # the app's own code, after the bump, so the two always agree.
+          SENTRY_RELEASE=$(python3 -m knowledge_commons_profiles.sentry_release "$GIT_SHA")
+          echo "sentry_release=${SENTRY_RELEASE}" >> $GITHUB_OUTPUT
 
       - name: Build, tag, and push images to Amazon ECR
         id: build-image
@@ -251,6 +257,7 @@ jobs:
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
         with:
           environment: production
+          release: ${{ steps.project_version.outputs.sentry_release }}
           ignore_missing: true
 
   deploy-dev:
@@ -293,6 +300,10 @@ jobs:
           # each branch gets a uniquely named image instead of racing for the
           # shared v<version>-<sha> tag.
           echo "build=${GITHUB_REF_NAME}-v${VERSION}-${SHORT_SHA}" >> $GITHUB_OUTPUT
+          # The name the running app tags its Sentry events with, asked of
+          # the app's own code so the two always agree.
+          SENTRY_RELEASE=$(python3 -m knowledge_commons_profiles.sentry_release "$GITHUB_SHA")
+          echo "sentry_release=${SENTRY_RELEASE}" >> $GITHUB_OUTPUT
 
       - name: Build, tag, and push images to Amazon ECR
         id: build-image
@@ -340,4 +351,5 @@ jobs:
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
         with:
           environment: dev
+          release: ${{ steps.project_version.outputs.sentry_release }}
           ignore_missing: true

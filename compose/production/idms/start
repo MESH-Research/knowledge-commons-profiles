@@ -15,9 +15,13 @@ echo "Running uvicorn (IDMS async broker)..."
 # The container is only reachable from the load balancer, never directly.
 # --workers: each is its own event loop; size ~= task vCPUs and scale ECS
 # tasks horizontally for more capacity.
+# --lifespan off: Django has no startup/shutdown hooks and raises when asked
+# about them. Uvicorn shrugs that off, but Sentry reports it as an unhandled
+# error for every worker on every start.
 exec uv run uvicorn config.asgi:application \
     --host 0.0.0.0 \
     --port 8000 \
+    --lifespan off \
     --proxy-headers \
     --forwarded-allow-ips='*' \
     --workers "${UVICORN_WORKERS:-2}"

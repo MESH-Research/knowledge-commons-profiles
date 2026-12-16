@@ -219,6 +219,22 @@ Handles email-based verification for both new user registrations and existing us
 - **New Registration**: Creates `SubAssociation`, enrolls in Mailchimp, syncs with external services, logs user in
 - **Existing User Adding Login Method**: Creates additional `SubAssociation`, logs user in
 
+#### Who may confirm a link
+
+Anybody signed in at CILogon with an unlinked login can ask to link it to an account by typing in the account's email address, or can register a new account with somebody else's address. The emailed link therefore proves very little by itself, and several rules stop it being used to take over an account:
+
+- **Only the browser that asked can confirm.** `activate` requires the session to be signed in at CILogon with the very login (`sub`) the link is for. Anybody else is shown a page explaining what to do: the person who asked can sign in there and is brought straight back to the link (`/login/?activation=<secret>`); anyone who did not ask is told to close the page. Nothing is confirmed, consumed or changed.
+- **Each link does one thing.** `activate` refuses "add this email" links, which prove only that somebody can read mail at an address. `new_email_verified` refuses activation links, expired links, and anybody not signed in to the account that asked for the address.
+- **The link goes to the address the account holds**, never to the address that was typed. The lookup ignores case, and a database's idea of that can match look-alike letters.
+- **A login already linked elsewhere is refused.** If the login is linked to this same account (compared by primary key), the link is treated as already used; if it is linked to any other account, nobody is signed in and a page says so.
+- **The email and the confirmation page say what is being approved**: the account, the login provider, and the name and address that provider gives for the login. Those details are the provider's word and are cut down before display (`views.describe_login`), since many providers let people set their name to anything.
+
+#### Verifying by hand
+
+When a verification email never arrives, an admin can complete the request from **Email verifications** in the admin. This bypasses the browser check above, so the admin is shown what they need to judge the request: who the login provider says asked (`cilogon.requesters`, stored in `VerificationRequester`), whether that address is one the account already holds, and the addresses and logins the account already has. A login whose address is not on the account is flagged. A matching address is not a reason to approve: it is the provider's unverified word, and a login can be set up to claim any address. Only act on a request that reached you from an address already on the account.
+
+`VerificationRequester` is an optional note in its own table. Everything works before its migration has been applied; the admin simply shows "not recorded".
+
 ## Logout and Session Management 
 
 ### Application Logout (`views.app_logout`)

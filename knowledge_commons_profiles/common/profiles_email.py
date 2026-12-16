@@ -16,8 +16,11 @@ from django.utils.html import strip_tags
 logger = logging.getLogger(__name__)
 
 
+DEFAULT_SUBJECT = "Welcome to Knowledge Commons"
+
+
 def send_knowledge_commons_email(
-    recipient_email, context_data=None, template_file=""
+    recipient_email, context_data=None, template_file="", subject=None
 ):
     """
     Send the Knowledge Commons HTML email template
@@ -41,7 +44,7 @@ def send_knowledge_commons_email(
     text_content = strip_tags(html_content)
 
     # Email details
-    subject = "Welcome to Knowledge Commons"
+    subject = subject or DEFAULT_SUBJECT
     from_email = settings.DEFAULT_FROM_EMAIL
     to_email = [recipient_email]
 

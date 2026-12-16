@@ -9,9 +9,12 @@ from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 
+from knowledge_commons_profiles.sentry_scrubbing import privacy_options
+
 from .base import *  # noqa: F403
 from .base import DATABASES
 from .base import INSTALLED_APPS
+from .base import SENTRY_RELEASE
 from .base import env
 
 # GENERAL
@@ -196,7 +199,10 @@ sentry_sdk.init(
     dsn=SENTRY_DSN,
     integrations=integrations,
     environment=env("SENTRY_ENVIRONMENT", default="dev"),
+    release=SENTRY_RELEASE,
     traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=1.0),
+    # Keeps personal data out of everything sent: see sentry_scrubbing.py
+    **privacy_options(),
 )
 
 

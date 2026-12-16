@@ -1,3 +1,62 @@
+## 4.76.0 (2026-12-15)
+
+### Feat
+
+- **api**: quote every cell of the members CSV
+- **api**: offer the members list as a CSV download
+- **admin**: show who asked before a verification is approved by hand
+- **cilogon**: say what is being approved in verification emails and pages
+- **cilogon**: only let the browser that asked confirm an activation link
+
+### Fix
+
+- **admin**: do not present a matching address as a reason to approve
+- **cilogon**: stop a login's name carrying a message into security emails
+- **cilogon**: send login-link emails to the address the account holds
+- **cilogon**: make each emailed link do only what it was issued for
+
+## 4.75.1 (2026-12-10)
+
+### Fix
+
+- **cilogon**: stop activation failing when the login is already linked
+
+## 4.75.0 (2026-12-09)
+
+### Feat
+
+- **cilogon**: record each session's user so logout needs no table scan
+
+### Fix
+
+- **cilogon**: stop logout loading the whole session table into memory
+
+## 4.74.1 (2026-12-09)
+
+### Fix
+
+- **idms**: stop uvicorn probing Django for lifespan support
+
+## 4.74.0 (2026-12-09)
+
+### Feat
+
+- **sentry**: keep personal data out of what is sent to Sentry
+- **sentry**: tag events with the release that produced them
+
+## 4.73.1 (2026-12-09)
+
+### Fix
+
+- **cilogon**: give the verification flow a database default
+
+## 4.73.0 (2026-12-04)
+
+### Feat
+
+- **admin**: verify pending users by hand from the admin
+- **cilogon**: record the kind of each pending verification
+
 ## 4.72.0 (2026-11-24)
 
 ### Feat

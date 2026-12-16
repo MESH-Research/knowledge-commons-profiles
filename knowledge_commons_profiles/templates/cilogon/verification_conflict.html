@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}
+  Login Already Linked
+{% endblock title %}
+{% block content %}
+  <div class="container" id="main_container">
+    <div class="row">
+      <div class="col-12">
+        <h1 class="h1-associate">This Login Is Already Linked</h1>
+        <h3 class="h3-associate">The login method you used is already linked to a different Knowledge Commons account.</h3>
+        <div>
+          <div class="associate-steps">
+            <div class="associate-step">
+              It could not be added to this account, and nothing has been changed.
+              If you already have an account, please <a class="a-associate" href="{% url 'login' %}">sign in</a> with that login method to reach it.
+            </div>
+          </div>
+          <p class="p-associate">
+            If you think this is a mistake, please email <a class="a-associate" href="mailto:hello@hcommons.org">hello@hcommons.org</a>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock content %}

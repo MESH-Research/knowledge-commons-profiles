@@ -170,6 +170,8 @@ if env("SENTRY_DSN", default=""):
     from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.integrations.redis import RedisIntegration
 
+    from knowledge_commons_profiles.sentry_scrubbing import privacy_options
+
     sentry_sdk.init(
         dsn=env("SENTRY_DSN"),
         integrations=[
@@ -179,6 +181,8 @@ if env("SENTRY_DSN", default=""):
         ],
         environment=env("SENTRY_ENVIRONMENT", default="loadtest"),
         traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.0),
+        # Keeps personal data out of everything sent: see sentry_scrubbing.py
+        **privacy_options(),
     )
 
 # --- Activate loadtest_app for monkey-patching --------------------------

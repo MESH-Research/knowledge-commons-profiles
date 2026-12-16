@@ -186,6 +186,13 @@ This guide documents the environment variables used for application startup and 
 - **Usage**: Enables single logout across multiple applications
 - **Example**: `LOGOUT_ENDPOINTS=https://works.example.org/logout`
 
+### SESSION_SCAN_ON_LOGOUT
+- **Purpose**: Whether logging a user out everywhere also reads the whole session table to find their sessions
+- **Type**: Boolean
+- **Default**: True
+- **Usage**: A transition switch. Sessions are recorded against their user at sign-in, and logout normally needs only that record. Sessions that began before the record was kept can only be found by reading every session, which is slow. Leave this on until `manage.py backfill_user_sessions` has been run, then turn it off. See "How Profiles finds a user's sessions" in `docs/cilogon/universal_logout.md`
+- **Example**: `SESSION_SCAN_ON_LOGOUT=False`
+
 ## External Service Integration Variables
 
 ### MLA API Integration

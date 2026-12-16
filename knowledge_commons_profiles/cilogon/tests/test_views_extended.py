@@ -1080,6 +1080,9 @@ class EmailVerificationTests(CILogonTestBase):
     def _add_session_and_messages(self, request):
         middleware = SessionMiddleware(get_response=MagicMock())
         middleware.process_request(request)
+        # the browser that asked for the link: signed in at CILogon with
+        # the login it is for, without which nothing can be confirmed
+        request.session["oidc_userinfo"] = {"sub": "cilogon_sub_123"}
         request.session.save()
         request._messages = FallbackStorage(request)
 
@@ -1378,7 +1381,7 @@ class EmailVerificationTests(CILogonTestBase):
         EmailVerification.objects.create(
             secret_uuid="csrf-uuid",
             profile=self.profile,
-            sub="cilogon_sub_999",
+            sub="cilogon_sub_123",
         )
 
         request = self.factory.get("/")
