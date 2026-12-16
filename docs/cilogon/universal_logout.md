@@ -543,19 +543,32 @@ there is, Profiles keeps its own record:
 | `manage.py clearsessions` (Django) | On a schedule | Deletes expired rows from the session table, which otherwise grows without limit |
 | `manage.py prune_user_sessions` | On the same schedule, after `clearsessions` | Removes records whose session has expired or gone. Leftover records are harmless; this keeps the table small |
 
-Until the backfill has run, `SESSION_SCAN_ON_LOGOUT` (default on) makes
-logout read the session table as well, so that no older session is missed.
-That read is memory-bounded but slow on a large table. Once the backfill has
-completed, set `SESSION_SCAN_ON_LOGOUT=False`.
+### Switching an environment over
 
-Run the backfill only after the rollout has finished: a server still running
-the previous release creates sessions without a record.
+Deploying the code does not by itself make logout fast. While
+`SESSION_SCAN_ON_LOGOUT` is on (the default), logout reads the session table
+as well as the records, so that no older session is missed. That read is
+memory-bounded but slow on a large table, and it continues until the last
+step below.
 
-The migration that creates the `UserSession` table can be applied before or
-after the code is deployed. Older code ignores the table. Newer code running
-without it still signs people in and logs them out, by reading the session
-table, and reports an error for each sign-in until the migration is applied;
-sessions begun in that window are picked up by the backfill.
+Each environment (dev, production) needs these steps once, in this order:
+
+1. **Deploy** a release that records sessions to every server.
+2. **Apply the migrations** (`manage.py migrate cilogon`), which create the
+   `UserSession` table. This may also be done before step 1: older code
+   ignores the table. Newer code running without it still signs people in
+   and logs them out, by reading the session table, and reports an error for
+   each sign-in until the migration is applied; sessions begun in that
+   window are picked up by the backfill.
+3. **Run `manage.py backfill_user_sessions`** once. Wait until the rollout
+   has finished: a server still running the previous release creates
+   sessions without a record.
+4. **Set `SESSION_SCAN_ON_LOGOUT=False`** in the environment and restart.
+   Only this stops logout reading the session table.
+
+Never do step 4 before step 3. Sessions that began before recording was
+introduced would have no record and would not be scanned for, so they would
+stay signed in after the user logs out everywhere.
 
 ---
 
